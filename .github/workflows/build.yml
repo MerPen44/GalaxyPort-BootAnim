@@ -11,12 +11,14 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
           
-      - name: Install Gradle
-        run: sudo apt-get update && sudo apt-get install -y gradle
-          
-      - name: Build APK with Gradle
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Build APK
+        run: gradle :app:assembleDebug
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
