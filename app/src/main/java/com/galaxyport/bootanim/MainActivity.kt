@@ -227,7 +227,7 @@ private fun convertMp4ToBootAnim(uri: Uri) {
         } catch (_: Exception) { false }
     }
 
-    private fun applyAnimation() {
+private fun applyAnimation() {
         val file = selectedZipFile ?: return
         val cachePath = file.absolutePath
         btnApply.isEnabled = false
@@ -249,14 +249,31 @@ private fun convertMp4ToBootAnim(uri: Uri) {
             """.trimIndent()
 
             val success = runRoot(script)
+            var savedPath = ""
+            if (!success) {
+                val dlDir = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS
+                )
+                dlDir.mkdirs()
+                var outFile = File(dlDir, "bootanimation.zip")
+                var idx = 1
+                while (outFile.exists()) {
+                    outFile = File(dlDir, "bootanimation_$idx.zip")
+                    idx++
+                }
+                file.copyTo(outFile, overwrite = true)
+                savedPath = "Downloads/${outFile.name}"
+            }
+
             runOnUiThread {
                 btnApply.isEnabled = true
                 btnApply.text = "Apply animation"
-                Toast.makeText(
-                    this,
-                    if (success) "Boot animation applied! Reboot to test." else "Failed: Root access was denied.",
-                    Toast.LENGTH_LONG
-                ).show()
+                if (success) {
+                    Toast.makeText(this, "Boot animation applied! Reboot to test.", Toast.LENGTH_LONG).show()
+                } else {
+                    tvZipDetails.text = "Saved to: $savedPath\n(Root denied: manual flash ready)"
+                    Toast.makeText(this, "Saved to $savedPath", Toast.LENGTH_LONG).show()
+                }
             }
         }.start()
     }
