@@ -89,42 +89,40 @@ class MainActivity : AppCompatActivity() {
         zos.closeEntry()
     }
 
-    private fun convertMp4ToBootAnim(uri: Uri) {
+private fun convertMp4ToBootAnim(uri: Uri) {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(this, uri)
-            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
+            val totalVideoFrames = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: 76
             val fps = 24
-            val stepUs = 1_000_000L / fps
-            val maxFrames = 180
-            val totalFrames = minOf((durationMs * fps / 1000).toInt().coerceAtLeast(1), maxFrames)
+            val maxFrames = minOf(totalVideoFrames, 150)
 
             val outZip = File(cacheDir, "bootanimation.zip")
             ZipOutputStream(FileOutputStream(outZip)).use { zos ->
-                val desc = "1200 2000 $fps\nc 1 0 part0\n".toByteArray(Charsets.UTF_8)
+                val desc = "600 1000 $fps\nc 1 0 part0\n".toByteArray(Charsets.UTF_8)
                 writeStoredEntry(zos, "desc.txt", desc)
 
-                for (i in 0 until totalFrames) {
-                    val frame = retriever.getFrameAtTime(i * stepUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
-                    val canvasBmp = Bitmap.createBitmap(1200, 2000, Bitmap.Config.ARGB_8888)
+                for (i in 0 until maxFrames) {
+                    val frame = retriever.getFrameAtIndex(i) ?: continue
+                    val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(canvasBmp)
                     canvas.drawColor(Color.BLACK)
-                    val scale = minOf(1200f / frame.width, 2000f / frame.height)
+                    val scale = minOf(600f / frame.width, 1000f / frame.height)
                     val w = (frame.width * scale).toInt()
                     val h = (frame.height * scale).toInt()
                     val scaled = Bitmap.createScaledBitmap(frame, w, h, true)
-                    canvas.drawBitmap(scaled, (1200f - w) / 2f, (2000f - h) / 2f, null)
+                    canvas.drawBitmap(scaled, (600f - w) / 2f, (1000f - h) / 2f, null)
 
                     val bos = ByteArrayOutputStream()
-                    canvasBmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
+                    canvasBmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
                     writeStoredEntry(zos, String.format("part0/%04d.png", i + 1), bos.toByteArray())
 
                     frame.recycle()
                     scaled.recycle()
                     canvasBmp.recycle()
 
-                    if (i % 15 == 0) {
-                        runOnUiThread { tvZipDetails.text = "Converting frame ${i + 1} / $totalFrames..." }
+                    if (i % 5 == 0 || i == maxFrames - 1) {
+                        runOnUiThread { tvZipDetails.text = "Converting frame ${i + 1} / $maxFrames..." }
                     }
                 }
             }
@@ -133,7 +131,7 @@ class MainActivity : AppCompatActivity() {
             val sizeMb = outZip.length() / (1024.0 * 1024.0)
             runOnUiThread {
                 tvZipName.text = "bootanimation.zip ready"
-                tvZipDetails.text = "• Converted from MP4 ($totalFrames frames)\n• Resolution: 1200 x 2000 @ $fps FPS\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
+                tvZipDetails.text = "• Converted from MP4 ($maxFrames frames)\n• Resolution: 600 x 1000 (auto-scaled)\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
                 btnSelect.isEnabled = true
                 btnApply.isEnabled = true
             }
