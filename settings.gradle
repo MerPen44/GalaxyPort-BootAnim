@@ -1,0 +1,2 @@
+rootProject.name = 'GalaxyPortBootAnim'
+include ':app'
