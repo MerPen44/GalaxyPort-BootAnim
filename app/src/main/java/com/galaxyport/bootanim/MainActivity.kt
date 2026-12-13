@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyAnimation() {
+private fun applyAnimation() {
         val file = selectedZipFile ?: return
         val cachePath = file.absolutePath
 
@@ -134,6 +134,11 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val script = """
                 mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /
+                if [ -f /system/media/bootanimation.zip ] && [ ! -f /system/media/bootanimation_stock.zip ]; then
+                    cp /system/media/bootanimation.zip /system/media/bootanimation_stock.zip
+                    chmod 644 /system/media/bootanimation_stock.zip
+                    chcon u:object_r:system_file:s0 /system/media/bootanimation_stock.zip
+                fi
                 cp $cachePath /system/media/bootanimation.zip
                 chmod 644 /system/media/bootanimation.zip
                 chcon u:object_r:system_file:s0 /system/media/bootanimation.zip
@@ -147,7 +152,7 @@ class MainActivity : AppCompatActivity() {
                 btnApply.isEnabled = true
                 btnApply.text = "Apply animation"
                 if (success) {
-                    Toast.makeText(this, "Boot animation applied successfully! Reboot to test.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Boot animation applied! Reboot to test.", Toast.LENGTH_LONG).show()
                 } else {
                     Toast.makeText(this, "Failed: Root access was denied.", Toast.LENGTH_LONG).show()
                 }
@@ -159,7 +164,11 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val script = """
                 mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /
-                rm -f /system/media/bootanimation.zip
+                if [ -f /system/media/bootanimation_stock.zip ]; then
+                    cp /system/media/bootanimation_stock.zip /system/media/bootanimation.zip
+                    chmod 644 /system/media/bootanimation.zip
+                    chcon u:object_r:system_file:s0 /system/media/bootanimation.zip
+                fi
                 sync
                 mount -o remount,ro /system 2>/dev/null || mount -o remount,ro /
             """.trimIndent()
@@ -168,14 +177,13 @@ class MainActivity : AppCompatActivity() {
 
             runOnUiThread {
                 if (success) {
-                    tvZipName.text = "Default restored"
-                    tvZipDetails.text = "Custom bootanimation.zip removed. Stock animation will play."
+                    tvZipName.text = "Stock restored"
+                    tvZipDetails.text = "Restored stock GalaxyPort bootanimation.zip."
                     btnApply.isEnabled = false
-                    Toast.makeText(this, "Default animation restored!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Stock animation restored!", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this, "Failed: Root access was denied.", Toast.LENGTH_SHORT).show()
                 }
             }
         }.start()
     }
-}
