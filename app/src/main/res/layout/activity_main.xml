@@ -166,7 +166,7 @@
             android:id="@+id/btnSelect"
             android:layout_width="match_parent"
             android:layout_height="54dp"
-            android:text="Choose bootanimation.zip"
+            android:text="Select boot animation .zip / Convert .mp4"
             android:textAllCaps="false"
             android:textSize="15sp"
             android:textStyle="bold"
