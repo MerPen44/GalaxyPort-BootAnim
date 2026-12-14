@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.provider.OpenableColumns
 import android.widget.Button
 import android.widget.TextView
@@ -94,9 +93,11 @@ class MainActivity : AppCompatActivity() {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(this, uri)
-            val totalVideoFrames = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: 76
             val fps = 24
-            val maxFrames = minOf(totalVideoFrames, 150)
+            val durationMs: Long = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
+            val estFrames: Int = ((durationMs * fps.toLong()) / 1000L).toInt().coerceAtLeast(1)
+            val totalVideoFrames: Int = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: estFrames
+            val maxFrames: Int = minOf(totalVideoFrames, 150)
 
             val outZip = File(cacheDir, "bootanimation.zip")
             ZipOutputStream(FileOutputStream(outZip)).use { zos ->
@@ -104,13 +105,13 @@ class MainActivity : AppCompatActivity() {
                 writeStoredEntry(zos, "desc.txt", desc)
 
                 for (i in 0 until maxFrames) {
-                    val frame = retriever.getFrameAtIndex(i.toLong()) ?: continue
+                    val frame = retriever.getFrameAtIndex(i) ?: continue
                     val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(canvasBmp)
                     canvas.drawColor(Color.BLACK)
                     val scale = minOf(600f / frame.width, 1000f / frame.height)
-                    val w = (frame.width * scale).toInt()
-                    val h = (frame.height * scale).toInt()
+                    val w = (frame.width * scale).toInt().coerceAtLeast(1)
+                    val h = (frame.height * scale).toInt().coerceAtLeast(1)
                     val scaled = Bitmap.createScaledBitmap(frame, w, h, true)
                     canvas.drawBitmap(scaled, (600f - w) / 2f, (1000f - h) / 2f, null)
 
@@ -239,11 +240,11 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 btnApply.isEnabled = true
                 btnApply.text = "Apply animation"
-                if (success) {
-                    Toast.makeText(this, "Boot animation applied! Reboot to test.", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_LONG).show()
-                }
+                Toast.makeText(
+                    this,
+                    if (success) "Boot animation applied! Reboot to test." else "Failed: $errMsg",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }.start()
     }
@@ -260,7 +261,7 @@ class MainActivity : AppCompatActivity() {
                     targetFile.setReadable(true, false)
                     success = true
                 } else {
-                    errMsg = "Stock backup not found at /system/media/"
+                    errMsg = "Stock backup not found"
                 }
             } catch (e: Exception) {
                 errMsg = e.localizedMessage ?: "Restore failed"
@@ -269,11 +270,11 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (success) {
                     tvZipName.text = "Stock restored"
-                    tvZipDetails.text = "Restored stock animation to /data/misc/bootanim/."
+                    tvZipDetails.text = "Restored stock GalaxyPort bootanimation.zip."
                     btnApply.isEnabled = false
                     Toast.makeText(this, "Stock animation restored!", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_SHORT).show()
                 }
             }
         }.start()
