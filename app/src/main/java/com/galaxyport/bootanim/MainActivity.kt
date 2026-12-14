@@ -1,13 +1,17 @@
 package com.galaxyport.bootanim
 
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +28,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvZipName: TextView
     private lateinit var tvZipDetails: TextView
+    private lateinit var etIntroFrames: EditText
+    private lateinit var etLoopFrames: EditText
+    private lateinit var etEndFrames: EditText
     private lateinit var btnSelect: Button
     private lateinit var btnApply: Button
     private lateinit var btnReset: TextView
@@ -42,6 +49,9 @@ class MainActivity : AppCompatActivity() {
 
         tvZipName = findViewById(R.id.tvZipName)
         tvZipDetails = findViewById(R.id.tvZipDetails)
+        etIntroFrames = findViewById(R.id.etIntroFrames)
+        etLoopFrames = findViewById(R.id.etLoopFrames)
+        etEndFrames = findViewById(R.id.etEndFrames)
         btnSelect = findViewById(R.id.btnSelect)
         btnApply = findViewById(R.id.btnApply)
         btnReset = findViewById(R.id.btnReset)
@@ -66,9 +76,12 @@ class MainActivity : AppCompatActivity() {
         btnApply.isEnabled = false
 
         if (name.endsWith(".mp4") || mime.startsWith("video/")) {
+            val introReq = etIntroFrames.text.toString().toIntOrNull() ?: 0
+            val loopReq = etLoopFrames.text.toString().toIntOrNull() ?: 0
+            val endReq = etEndFrames.text.toString().toIntOrNull() ?: 0
             tvZipName.text = "Converting video..."
-            tvZipDetails.text = "Extracting frames (600x1000 @ 24fps) into 0% STORE bootanimation.zip..."
-            Thread { convertMp4ToBootAnim(uri) }.start()
+            tvZipDetails.text = "Extracting frames (600x1000 @ 24fps)..."
+            Thread { convertMp4ToBootAnim(uri, introReq, loopReq, endReq) }.start()
         } else {
             tvZipName.text = "Checking ZIP..."
             tvZipDetails.text = "Validating desc.txt and compression..."
@@ -89,7 +102,37 @@ class MainActivity : AppCompatActivity() {
         zos.closeEntry()
     }
 
-    private fun convertMp4ToBootAnim(uri: Uri) {
+    private fun saveToDownloads(srcFile: File): String {
+        val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        var name = "bootanimation.zip"
+        var idx = 1
+        while (File(dlDir, name).exists() || downloadExistsInMediaStore(name)) {
+            name = "bootanimation_$idx.zip"
+            idx++
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("MediaStore insert failed")
+        contentResolver.openOutputStream(uri)?.use { out ->
+            srcFile.inputStream().use { inp -> inp.copyTo(out) }
+        }
+        return "Downloads/$name"
+    }
+
+    private fun downloadExistsInMediaStore(displayName: String): Boolean {
+        val proj = arrayOf(MediaStore.Downloads._ID)
+        val sel = "${MediaStore.Downloads.DISPLAY_NAME}=?"
+        contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, arrayOf(displayName), null)?.use {
+            return it.count > 0
+        }
+        return false
+    }
+
+    private fun convertMp4ToBootAnim(uri: Uri, introReq: Int, loopReq: Int, endReq: Int) {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(this, uri)
@@ -97,14 +140,27 @@ class MainActivity : AppCompatActivity() {
             val durationMs: Long = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
             val estFrames: Int = ((durationMs * fps.toLong()) / 1000L).toInt().coerceAtLeast(1)
             val totalVideoFrames: Int = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: estFrames
-            val maxFrames: Int = minOf(totalVideoFrames, 150)
+            val maxAvailable: Int = minOf(totalVideoFrames, 180)
+
+            val customSplit = (introReq > 0 || loopReq > 0 || endReq > 0)
+            val introCount = if (customSplit) minOf(introReq, maxAvailable) else 0
+            val loopCount = if (customSplit) minOf(loopReq, maxAvailable - introCount) else maxAvailable
+            val endCount = if (customSplit) minOf(endReq, maxAvailable - introCount - loopCount) else 0
+            val totalToExtract = if (customSplit) (introCount + loopCount + endCount) else maxAvailable
 
             val outZip = File(cacheDir, "bootanimation.zip")
             ZipOutputStream(FileOutputStream(outZip)).use { zos ->
-                val desc = "600 1000 $fps\nc 1 0 part0\n".toByteArray(Charsets.UTF_8)
-                writeStoredEntry(zos, "desc.txt", desc)
+                val descSb = StringBuilder("600 1000 $fps\n")
+                if (!customSplit) {
+                    descSb.append("p 0 0 part0\n")
+                } else {
+                    if (introCount > 0) descSb.append("c 1 0 part0\n")
+                    if (loopCount > 0) descSb.append("p 0 0 part1\n")
+                    if (endCount > 0) descSb.append("c 1 0 part2\n")
+                }
+                writeStoredEntry(zos, "desc.txt", descSb.toString().toByteArray(Charsets.UTF_8))
 
-                for (i in 0 until maxFrames) {
+                for (i in 0 until totalToExtract) {
                     val frame = retriever.getFrameAtIndex(i) ?: continue
                     val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(canvasBmp)
@@ -117,23 +173,33 @@ class MainActivity : AppCompatActivity() {
 
                     val bos = ByteArrayOutputStream()
                     canvasBmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
-                    writeStoredEntry(zos, String.format("part0/%04d.png", i + 1), bos.toByteArray())
+
+                    val folder = when {
+                        !customSplit -> "part0"
+                        i < introCount -> "part0"
+                        i < introCount + loopCount -> "part1"
+                        else -> "part2"
+                    }
+                    writeStoredEntry(zos, String.format("%s/%04d.png", folder, i + 1), bos.toByteArray())
 
                     frame.recycle()
                     scaled.recycle()
                     canvasBmp.recycle()
 
-                    if (i % 5 == 0 || i == maxFrames - 1) {
-                        runOnUiThread { tvZipDetails.text = "Converting frame ${i + 1} / $maxFrames..." }
+                    if (i % 5 == 0 || i == totalToExtract - 1) {
+                        runOnUiThread { tvZipDetails.text = "Converting frame ${i + 1} / $totalToExtract..." }
                     }
                 }
             }
 
             selectedZipFile = outZip
+            val savedPath = saveToDownloads(outZip)
             val sizeMb = outZip.length() / (1024.0 * 1024.0)
+            val splitSummary = if (customSplit) "Intro $introCount / Loop $loopCount / End $endCount" else "Full loop ($totalToExtract frames)"
+
             runOnUiThread {
-                tvZipName.text = "bootanimation.zip ready"
-                tvZipDetails.text = "• Converted from MP4 ($maxFrames frames)\n• Resolution: 600 x 1000 (auto-scaled)\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
+                tvZipName.text = "Saved to $savedPath"
+                tvZipDetails.text = "• $splitSummary\n• Resolution: 600 x 1000 @ $fps FPS\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
                 btnSelect.isEnabled = true
                 btnApply.isEnabled = true
             }
@@ -187,9 +253,7 @@ class MainActivity : AppCompatActivity() {
                     ZipOutputStream(FileOutputStream(destFile)).use { zos ->
                         var entry = zis.nextEntry
                         while (entry != null) {
-                            if (!entry.isDirectory) {
-                                writeStoredEntry(zos, entry.name, zis.readBytes())
-                            }
+                            if (!entry.isDirectory) writeStoredEntry(zos, entry.name, zis.readBytes())
                             entry = zis.nextEntry
                         }
                     }
@@ -201,9 +265,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             selectedZipFile = destFile
+            val savedPath = saveToDownloads(destFile)
             val sizeMb = destFile.length() / (1024.0 * 1024.0)
             runOnUiThread {
-                tvZipName.text = "bootanimation.zip ready"
+                tvZipName.text = "Saved to $savedPath"
                 tvZipDetails.text = "• Resolution: $resolutionInfo\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (${if (needsRepack) "Auto-fixed" else "Valid"})"
                 btnSelect.isEnabled = true
                 btnApply.isEnabled = true
