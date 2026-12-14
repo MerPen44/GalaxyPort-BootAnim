@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
 import android.widget.Button
 import android.widget.TextView
@@ -67,7 +68,7 @@ class MainActivity : AppCompatActivity() {
 
         if (name.endsWith(".mp4") || mime.startsWith("video/")) {
             tvZipName.text = "Converting video..."
-            tvZipDetails.text = "Extracting frames (1200x2000 @ 24fps) into 0% STORE bootanimation.zip..."
+            tvZipDetails.text = "Extracting frames (600x1000 @ 24fps) into 0% STORE bootanimation.zip..."
             Thread { convertMp4ToBootAnim(uri) }.start()
         } else {
             tvZipName.text = "Checking ZIP..."
@@ -89,7 +90,7 @@ class MainActivity : AppCompatActivity() {
         zos.closeEntry()
     }
 
-private fun convertMp4ToBootAnim(uri: Uri) {
+    private fun convertMp4ToBootAnim(uri: Uri) {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(this, uri)
@@ -103,7 +104,7 @@ private fun convertMp4ToBootAnim(uri: Uri) {
                 writeStoredEntry(zos, "desc.txt", desc)
 
                 for (i in 0 until maxFrames) {
-                    val frame = retriever.getFrameAtIndex(i) ?: continue
+                    val frame = retriever.getFrameAtIndex(i.toLong()) ?: continue
                     val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(canvasBmp)
                     canvas.drawColor(Color.BLACK)
@@ -216,53 +217,23 @@ private fun convertMp4ToBootAnim(uri: Uri) {
         }
     }
 
-    private fun runRoot(cmd: String): Boolean {
-        return try {
-            val p = Runtime.getRuntime().exec("su")
-            p.outputStream.bufferedWriter().use {
-                it.write("$cmd\nexit\n")
-                it.flush()
-            }
-            p.waitFor() == 0
-        } catch (_: Exception) { false }
-    }
-
-private fun applyAnimation() {
+    private fun applyAnimation() {
         val file = selectedZipFile ?: return
-        val cachePath = file.absolutePath
         btnApply.isEnabled = false
         btnApply.text = "Applying..."
 
         Thread {
-            val script = """
-                mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /
-                if [ -f /system/media/bootanimation.zip ] && [ ! -f /system/media/bootanimation_stock.zip ]; then
-                    cp /system/media/bootanimation.zip /system/media/bootanimation_stock.zip
-                    chmod 644 /system/media/bootanimation_stock.zip
-                    chcon u:object_r:system_file:s0 /system/media/bootanimation_stock.zip
-                fi
-                cp $cachePath /system/media/bootanimation.zip
-                chmod 644 /system/media/bootanimation.zip
-                chcon u:object_r:system_file:s0 /system/media/bootanimation.zip
-                sync
-                mount -o remount,ro /system 2>/dev/null || mount -o remount,ro /
-            """.trimIndent()
-
-            val success = runRoot(script)
-            var savedPath = ""
-            if (!success) {
-                val dlDir = android.os.Environment.getExternalStoragePublicDirectory(
-                    android.os.Environment.DIRECTORY_DOWNLOADS
-                )
-                dlDir.mkdirs()
-                var outFile = File(dlDir, "bootanimation.zip")
-                var idx = 1
-                while (outFile.exists()) {
-                    outFile = File(dlDir, "bootanimation_$idx.zip")
-                    idx++
-                }
-                file.copyTo(outFile, overwrite = true)
-                savedPath = "Downloads/${outFile.name}"
+            var success = false
+            var errMsg = ""
+            try {
+                val targetDir = File("/data/misc/bootanim")
+                if (!targetDir.exists()) targetDir.mkdirs()
+                val targetFile = File(targetDir, "bootanimation.zip")
+                file.copyTo(targetFile, overwrite = true)
+                targetFile.setReadable(true, false)
+                success = true
+            } catch (e: Exception) {
+                errMsg = e.localizedMessage ?: "Write failed"
             }
 
             runOnUiThread {
@@ -271,8 +242,7 @@ private fun applyAnimation() {
                 if (success) {
                     Toast.makeText(this, "Boot animation applied! Reboot to test.", Toast.LENGTH_LONG).show()
                 } else {
-                    tvZipDetails.text = "Saved to: $savedPath\n(Root denied: manual flash ready)"
-                    Toast.makeText(this, "Saved to $savedPath", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -280,26 +250,30 @@ private fun applyAnimation() {
 
     private fun resetDefaultAnimation() {
         Thread {
-            val script = """
-                mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /
-                if [ -f /system/media/bootanimation_stock.zip ]; then
-                    cp /system/media/bootanimation_stock.zip /system/media/bootanimation.zip
-                    chmod 644 /system/media/bootanimation.zip
-                    chcon u:object_r:system_file:s0 /system/media/bootanimation.zip
-                fi
-                sync
-                mount -o remount,ro /system 2>/dev/null || mount -o remount,ro /
-            """.trimIndent()
+            var success = false
+            var errMsg = ""
+            try {
+                val stockFile = File("/system/media/bootanimation_stock.zip")
+                val targetFile = File("/data/misc/bootanim/bootanimation.zip")
+                if (stockFile.exists()) {
+                    stockFile.copyTo(targetFile, overwrite = true)
+                    targetFile.setReadable(true, false)
+                    success = true
+                } else {
+                    errMsg = "Stock backup not found at /system/media/"
+                }
+            } catch (e: Exception) {
+                errMsg = e.localizedMessage ?: "Restore failed"
+            }
 
-            val success = runRoot(script)
             runOnUiThread {
                 if (success) {
                     tvZipName.text = "Stock restored"
-                    tvZipDetails.text = "Restored stock GalaxyPort bootanimation.zip."
+                    tvZipDetails.text = "Restored stock animation to /data/misc/bootanim/."
                     btnApply.isEnabled = false
                     Toast.makeText(this, "Stock animation restored!", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "Failed: Root access was denied.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
