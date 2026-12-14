@@ -31,7 +31,7 @@
             android:background="@drawable/orb_purple" />
     </FrameLayout>
 
-    <!-- Header: One UI Title -->
+    <!-- Header -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -109,14 +109,134 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Tap Choose ZIP below to select a bootanimation.zip"
+                        android:text="Tap Select below to choose a .zip or convert an .mp4"
                         android:textSize="13sp"
                         android:lineSpacingExtra="3dp"
                         android:textColor="#A0A4B0" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 2: Guidelines -->
+            <!-- Card 2: MP4 Intro / Loop / End Frame Split -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardCornerRadius="24dp"
+                app:cardBackgroundColor="#14151B"
+                app:cardElevation="0dp"
+                app:strokeWidth="1dp"
+                app:strokeColor="#1FFFFFFF"
+                android:layout_marginBottom="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="MP4 split (frames)"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="#FFFFFF" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Set frame counts before picking an MP4 (all 0 = loop whole video)"
+                        android:textSize="12sp"
+                        android:textColor="#8E929E" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:layout_marginEnd="6dp">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Intro (part0)"
+                                android:textSize="11sp"
+                                android:textColor="#A0A4B0" />
+                            <EditText
+                                android:id="@+id/etIntroFrames"
+                                android:layout_width="match_parent"
+                                android:layout_height="42dp"
+                                android:layout_marginTop="4dp"
+                                android:background="#20222C"
+                                android:hint="0"
+                                android:inputType="number"
+                                android:paddingHorizontal="10dp"
+                                android:textColor="#FFFFFF"
+                                android:textColorHint="#6E727D"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:layout_marginHorizontal="4dp">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Loop (part1)"
+                                android:textSize="11sp"
+                                android:textColor="#A0A4B0" />
+                            <EditText
+                                android:id="@+id/etLoopFrames"
+                                android:layout_width="match_parent"
+                                android:layout_height="42dp"
+                                android:layout_marginTop="4dp"
+                                android:background="#20222C"
+                                android:hint="0"
+                                android:inputType="number"
+                                android:paddingHorizontal="10dp"
+                                android:textColor="#FFFFFF"
+                                android:textColorHint="#6E727D"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:layout_marginStart="6dp">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="End (part2)"
+                                android:textSize="11sp"
+                                android:textColor="#A0A4B0" />
+                            <EditText
+                                android:id="@+id/etEndFrames"
+                                android:layout_width="match_parent"
+                                android:layout_height="42dp"
+                                android:layout_marginTop="4dp"
+                                android:background="#20222C"
+                                android:hint="0"
+                                android:inputType="number"
+                                android:paddingHorizontal="10dp"
+                                android:textColor="#FFFFFF"
+                                android:textColorHint="#6E727D"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Card 3: Specifications -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -144,7 +264,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="• Target resolution: 1200 x 2000 (or 600 x 1000)\n• Compression: 0% Store (verified automatically)\n• Target path: /system/media/bootanimation.zip\n• Root access (KernelSU / Magisk) is required to apply"
+                        android:text="• Target resolution: 600 x 1000 (auto-scaled) or 1200 x 2000\n• Compression: 0% Store (auto-fixed)\n• Exports copy to Downloads/bootanimation*.zip\n• Works rootless via GalaxyPort system permission"
                         android:textSize="13sp"
                         android:lineSpacingExtra="4dp"
                         android:textColor="#A0A4B0" />
@@ -153,7 +273,7 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Bottom Buttons Area -->
+    <!-- Bottom Buttons -->
     <LinearLayout
         android:id="@+id/bottomArea"
         android:layout_width="match_parent"
