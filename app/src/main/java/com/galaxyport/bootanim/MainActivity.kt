@@ -58,12 +58,13 @@ class MainActivity : AppCompatActivity() {
     // Editor state
     private val decodeExecutor = Executors.newSingleThreadExecutor()
     private var editorRetriever: MediaMetadataRetriever? = null
-    private var editorUri: Uri? = null
+    @Volatile private var editorSessionId: Int = 0
     private var totalFrames: Int = 1
     private var currentFrame: Int = 0
     private var loopStart: Int = 0
     private var loopEnd: Int = 0
     private var videoFps: Int = 24
+    private var videoDurationMs: Long = 3000L
     private var isExporting: Boolean = false
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -101,7 +102,7 @@ class MainActivity : AppCompatActivity() {
         btnApply.setOnClickListener { applyAnimation() }
         btnReset.setOnClickListener { resetDefaultAnimation() }
 
-        btnEditorBack.setOnClickListener { closeEditor() }
+        btnEditorBack.setOnClickListener { if (!isExporting) closeEditor() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (layoutEditor.visibility == View.VISIBLE) {
@@ -146,6 +147,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        editorSessionId++
         releaseEditorRetriever()
         decodeExecutor.shutdownNow()
     }
@@ -178,43 +180,57 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openEditor(uri: Uri) {
-        editorUri = uri
+        val mySession = ++editorSessionId
         layoutMain.visibility = View.GONE
         layoutEditor.visibility = View.VISIBLE
+        ivFramePreview.setImageDrawable(null)
         llThumbnails.removeAllViews()
         tvFrameCounter.text = "Loading..."
+        tvRangeSummary.text = "Loading frames..."
         btnBuildZip.isEnabled = false
 
         decodeExecutor.execute {
+            if (mySession != editorSessionId) return@execute
             try {
                 releaseEditorRetriever()
+
+                // Copy picked video to a fresh local file so ContentResolver never serves a stale FD
+                val localVideo = File(cacheDir, "input_video.mp4")
+                if (localVideo.exists()) localVideo.delete()
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(localVideo).use { output -> input.copyTo(output) }
+                }
+
                 val r = MediaMetadataRetriever()
-                r.setDataSource(this, uri)
+                r.setDataSource(localVideo.absolutePath)
+                if (mySession != editorSessionId) {
+                    r.release()
+                    return@execute
+                }
                 editorRetriever = r
 
-                val durationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
-                val rawCount = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
-                val calcFps = if (rawCount != null && durationMs > 0) ((rawCount * 1000L) / durationMs).toInt().coerceIn(12, 30) else 24
-                videoFps = calcFps
-                val est = ((durationMs * videoFps.toLong()) / 1000L).toInt().coerceAtLeast(1)
-                totalFrames = minOf(rawCount ?: est, 240).coerceAtLeast(1)
+                videoDurationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(100L) ?: 3000L
+                videoFps = 24
+                totalFrames = ((videoDurationMs * videoFps.toLong()) / 1000L).toInt().coerceIn(1, 240)
 
                 currentFrame = 0
                 loopStart = 0
                 loopEnd = totalFrames - 1
 
                 runOnUiThread {
+                    if (mySession != editorSessionId) return@runOnUiThread
                     sbFrame.max = (totalFrames - 1).coerceAtLeast(0)
                     sbFrame.progress = 0
                     updateRangeText()
                     btnBuildZip.isEnabled = true
                 }
 
-                // Show first frame immediately
+                // Load frame 0 into big preview right away
                 jumpToFrame(0)
 
-                // Build ~30 lightweight thumbnails for the filmstrip
-                val thumbStep = maxOf(1, totalFrames / 30)
+                // Fast hardware-scaled filmstrip (~18 thumbnails, loads in < 1s)
+                val thumbCount = minOf(18, totalFrames)
+                val thumbStep = maxOf(1, totalFrames / thumbCount)
                 val density = resources.displayMetrics.density
                 val thumbW = (40 * density).toInt()
                 val thumbH = (62 * density).toInt()
@@ -222,14 +238,13 @@ class MainActivity : AppCompatActivity() {
 
                 var idx = 0
                 while (idx < totalFrames) {
-                    if (editorRetriever == null) break
+                    if (mySession != editorSessionId || editorRetriever == null) break
                     val frameIdx = idx
-                    val raw = getFrameSafe(r, frameIdx)
-                    if (raw != null) {
-                        val thumb = Bitmap.createScaledBitmap(raw, thumbW, thumbH, false)
-                        raw.recycle()
+                    val timeUs = (frameIdx.toLong() * 1_000_000L) / videoFps.toLong()
+                    val thumb = r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 96, 160)
+                    if (thumb != null) {
                         runOnUiThread {
-                            if (layoutEditor.visibility == View.VISIBLE) {
+                            if (mySession == editorSessionId && layoutEditor.visibility == View.VISIBLE) {
                                 val iv = ImageView(this).apply {
                                     layoutParams = LinearLayout.LayoutParams(thumbW, thumbH).apply {
                                         setMargins(pad, 0, pad, 0)
@@ -246,26 +261,22 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "Failed to open MP4: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                    closeEditor()
+                    if (mySession == editorSessionId) {
+                        Toast.makeText(this, "Failed to open MP4: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        closeEditor()
+                    }
                 }
             }
         }
     }
 
     private fun closeEditor() {
+        editorSessionId++
         layoutEditor.visibility = View.GONE
         layoutMain.visibility = View.VISIBLE
+        ivFramePreview.setImageDrawable(null)
+        llThumbnails.removeAllViews()
         releaseEditorRetriever()
-    }
-
-    private fun getFrameSafe(r: MediaMetadataRetriever, frameIdx: Int): Bitmap? {
-        return try {
-            r.getFrameAtIndex(frameIdx)
-        } catch (_: Exception) {
-            val timeUs = (frameIdx.toLong() * 1_000_000L) / videoFps.toLong()
-            r.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-        }
     }
 
     private fun jumpToFrame(frameIdx: Int) {
@@ -273,14 +284,17 @@ class MainActivity : AppCompatActivity() {
         currentFrame = clamped
         sbFrame.progress = clamped
         tvFrameCounter.text = "Frame ${clamped + 1} / $totalFrames"
+        val mySession = editorSessionId
 
         decodeExecutor.execute {
+            if (mySession != editorSessionId || currentFrame != clamped) return@execute
             val r = editorRetriever ?: return@execute
-            val bmp = getFrameSafe(r, clamped) ?: return@execute
-            val preview = Bitmap.createScaledBitmap(bmp, 450, 750, true)
-            bmp.recycle()
+            val timeUs = (clamped.toLong() * 1_000_000L) / videoFps.toLong()
+            val preview = r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 450, 750)
+                ?: r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 450, 750)
+                ?: return@execute
             runOnUiThread {
-                if (currentFrame == clamped && layoutEditor.visibility == View.VISIBLE) {
+                if (mySession == editorSessionId && currentFrame == clamped && layoutEditor.visibility == View.VISIBLE) {
                     ivFramePreview.setImageBitmap(preview)
                 }
             }
@@ -296,6 +310,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun exportFromEditor() {
         val r = editorRetriever ?: return
+        val mySession = editorSessionId
         isExporting = true
         btnBuildZip.isEnabled = false
         btnSetLoopStart.isEnabled = false
@@ -335,7 +350,12 @@ class MainActivity : AppCompatActivity() {
                     writeStoredEntry(zos, "desc.txt", descSb.toString().toByteArray(Charsets.UTF_8))
 
                     for (i in 0 until savedTotal) {
-                        val frame = getFrameSafe(r, i) ?: continue
+                        if (mySession != editorSessionId) return@execute
+                        val timeUs = (i.toLong() * 1_000_000L) / fps.toLong()
+                        val frame = r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 600, 1000)
+                            ?: r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 600, 1000)
+                            ?: continue
+
                         val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(canvasBmp)
                         canvas.drawColor(Color.BLACK)
