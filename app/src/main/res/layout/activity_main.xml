@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#09090C"
-    android:padding="20dp">
+    android:background="#09090C">
 
     <!-- Ambient Glowing Orb -->
     <FrameLayout
         android:id="@+id/orbContainer"
         android:layout_width="340dp"
         android:layout_height="340dp"
-        android:layout_centerInParent="true"
+        android:layout_gravity="center"
         android:alpha="0.4">
 
         <View
@@ -31,293 +30,392 @@
             android:background="@drawable/orb_purple" />
     </FrameLayout>
 
-    <!-- Header -->
-    <LinearLayout
-        android:id="@+id/topBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:layout_alignParentTop="true"
-        android:paddingTop="28dp"
-        android:paddingBottom="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Boot animation"
-            android:textSize="30sp"
-            android:textStyle="bold"
-            android:textColor="#FFFFFF" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="GalaxyPort Customization"
-            android:textSize="14sp"
-            android:textColor="#8E929E" />
-    </LinearLayout>
-
-    <!-- Cards Scroll Area -->
-    <ScrollView
+    <!-- ================= MAIN SCREEN ================= -->
+    <RelativeLayout
+        android:id="@+id/layoutMain"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_below="@id/topBar"
-        android:layout_above="@id/bottomArea">
+        android:padding="20dp">
 
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:layout_alignParentTop="true"
+            android:paddingTop="28dp"
+            android:paddingBottom="16dp">
 
-            <!-- Card 1: Selected File Info -->
-            <com.google.android.material.card.MaterialCardView
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Boot animation"
+                android:textSize="30sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFF" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="GalaxyPort Customization"
+                android:textSize="14sp"
+                android:textColor="#8E929E" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_below="@id/topBar"
+            android:layout_above="@id/bottomArea">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardCornerRadius="24dp"
-                app:cardBackgroundColor="#14151B"
-                app:cardElevation="0dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="#1FFFFFFF"
-                android:layout_marginBottom="14dp">
+                android:orientation="vertical">
 
-                <LinearLayout
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="20dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Selected animation"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:textColor="#FFFFFF" />
-
-                    <TextView
-                        android:id="@+id/tvZipName"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="No file selected"
-                        android:textSize="14sp"
-                        android:textColor="#0A6CFF" />
-
-                    <TextView
-                        android:id="@+id/tvZipDetails"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Tap Select below to choose a .zip or convert an .mp4"
-                        android:textSize="13sp"
-                        android:lineSpacingExtra="3dp"
-                        android:textColor="#A0A4B0" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- Card 2: MP4 Intro / Loop / End Frame Split -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardCornerRadius="24dp"
-                app:cardBackgroundColor="#14151B"
-                app:cardElevation="0dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="#1FFFFFFF"
-                android:layout_marginBottom="14dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="20dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="MP4 split (frames)"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:textColor="#FFFFFF" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Set frame counts before picking an MP4 (all 0 = loop whole video)"
-                        android:textSize="12sp"
-                        android:textColor="#8E929E" />
+                    app:cardCornerRadius="24dp"
+                    app:cardBackgroundColor="#14151B"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="1dp"
+                    app:strokeColor="#1FFFFFFF"
+                    android:layout_marginBottom="14dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:padding="20dp">
 
-                        <LinearLayout
-                            android:layout_width="0dp"
+                        <TextView
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical"
-                            android:layout_marginEnd="6dp">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Intro (part0)"
-                                android:textSize="11sp"
-                                android:textColor="#A0A4B0" />
-                            <EditText
-                                android:id="@+id/etIntroFrames"
-                                android:layout_width="match_parent"
-                                android:layout_height="42dp"
-                                android:layout_marginTop="4dp"
-                                android:background="#20222C"
-                                android:hint="0"
-                                android:inputType="number"
-                                android:paddingHorizontal="10dp"
-                                android:textColor="#FFFFFF"
-                                android:textColorHint="#6E727D"
-                                android:textSize="14sp" />
-                        </LinearLayout>
+                            android:text="Selected animation"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="#FFFFFF" />
 
-                        <LinearLayout
-                            android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/tvZipName"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical"
-                            android:layout_marginHorizontal="4dp">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Loop (part1)"
-                                android:textSize="11sp"
-                                android:textColor="#A0A4B0" />
-                            <EditText
-                                android:id="@+id/etLoopFrames"
-                                android:layout_width="match_parent"
-                                android:layout_height="42dp"
-                                android:layout_marginTop="4dp"
-                                android:background="#20222C"
-                                android:hint="0"
-                                android:inputType="number"
-                                android:paddingHorizontal="10dp"
-                                android:textColor="#FFFFFF"
-                                android:textColorHint="#6E727D"
-                                android:textSize="14sp" />
-                        </LinearLayout>
+                            android:layout_marginTop="6dp"
+                            android:text="No file selected"
+                            android:textSize="14sp"
+                            android:textColor="#0A6CFF" />
 
-                        <LinearLayout
-                            android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/tvZipDetails"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical"
-                            android:layout_marginStart="6dp">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="End (part2)"
-                                android:textSize="11sp"
-                                android:textColor="#A0A4B0" />
-                            <EditText
-                                android:id="@+id/etEndFrames"
-                                android:layout_width="match_parent"
-                                android:layout_height="42dp"
-                                android:layout_marginTop="4dp"
-                                android:background="#20222C"
-                                android:hint="0"
-                                android:inputType="number"
-                                android:paddingHorizontal="10dp"
-                                android:textColor="#FFFFFF"
-                                android:textColorHint="#6E727D"
-                                android:textSize="14sp" />
-                        </LinearLayout>
+                            android:layout_marginTop="8dp"
+                            android:text="Tap Select below to choose a .zip or edit an .mp4"
+                            android:textSize="13sp"
+                            android:lineSpacingExtra="3dp"
+                            android:textColor="#A0A4B0" />
                     </LinearLayout>
-                </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:cardCornerRadius="24dp"
+                    app:cardBackgroundColor="#14151B"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="1dp"
+                    app:strokeColor="#1FFFFFFF">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Specifications"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="#FFFFFF" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="• Visual MP4 frame editor (Intro / Loop / End)\n• Target resolution: 600 x 1000 (auto-scaled) or 1200 x 2000\n• Compression: 0% Store (auto-fixed)\n• Exports copy to Downloads/bootanimation*.zip\n• Works rootless via GalaxyPort system permission"
+                            android:textSize="13sp"
+                            android:lineSpacingExtra="4dp"
+                            android:textColor="#A0A4B0" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </ScrollView>
+
+        <LinearLayout
+            android:id="@+id/bottomArea"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:orientation="vertical"
+            android:paddingTop="12dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSelect"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:text="Select boot animation .zip / Convert .mp4"
+                android:textAllCaps="false"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                app:backgroundTint="#20222C"
+                app:strokeColor="#30FFFFFF"
+                app:strokeWidth="1dp"
+                app:cornerRadius="27dp"
+                android:layout_marginBottom="8dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnApply"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:text="Apply animation"
+                android:textAllCaps="false"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:enabled="false"
+                app:backgroundTint="#0A6CFF"
+                app:cornerRadius="27dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:id="@+id/btnReset"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:padding="8dp"
+                android:text="Restore Default Animation"
+                android:textSize="13sp"
+                android:textColor="#FF4B4B" />
+        </LinearLayout>
+    </RelativeLayout>
+
+    <!-- ================= MP4 FRAME EDITOR SCREEN ================= -->
+    <LinearLayout
+        android:id="@+id/layoutEditor"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:visibility="gone">
+
+        <!-- Editor Top Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingTop="20dp"
+            android:paddingBottom="10dp">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/btnEditorBack"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                app:cardCornerRadius="20dp"
+                app:cardBackgroundColor="#20222C"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="‹"
+                    android:textSize="24sp"
+                    android:paddingBottom="2dp"
+                    android:textColor="#FFFFFF" />
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card 3: Specifications -->
-            <com.google.android.material.card.MaterialCardView
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:text="Frame Editor"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFF" />
+
+            <TextView
+                android:id="@+id/tvFrameCounter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Frame 1 / 1"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#0A6CFF" />
+        </LinearLayout>
+
+        <!-- Large Frame Preview -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            app:cardCornerRadius="24dp"
+            app:cardBackgroundColor="#14151B"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#1FFFFFFF"
+            android:layout_marginBottom="10dp">
+
+            <ImageView
+                android:id="@+id/ivFramePreview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:padding="8dp"
+                android:scaleType="fitCenter" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Scrollable Thumbnail Filmstrip -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="68dp"
+            android:scrollbars="none"
+            android:layout_marginBottom="8dp">
+
+            <LinearLayout
+                android:id="@+id/llThumbnails"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical" />
+        </HorizontalScrollView>
+
+        <!-- Scrubber + Frame Nudge (-1 / +1) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPrevFrame"
+                android:layout_width="46dp"
+                android:layout_height="40dp"
+                android:text="-1"
+                android:textSize="12sp"
+                android:padding="0dp"
+                app:backgroundTint="#20222C"
+                app:cornerRadius="20dp" />
+
+            <SeekBar
+                android:id="@+id/sbFrame"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:progressTint="#0A6CFF"
+                android:thumbTint="#FFFFFF" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNextFrame"
+                android:layout_width="46dp"
+                android:layout_height="40dp"
+                android:text="+1"
+                android:textSize="12sp"
+                android:padding="0dp"
+                app:backgroundTint="#20222C"
+                app:cornerRadius="20dp" />
+        </LinearLayout>
+
+        <!-- Range Summary Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardCornerRadius="18dp"
+            app:cardBackgroundColor="#14151B"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#1FFFFFFF"
+            android:layout_marginBottom="10dp">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardCornerRadius="24dp"
-                app:cardBackgroundColor="#14151B"
-                app:cardElevation="0dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="#1FFFFFFF">
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tvRangeSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="Intro: None  |  Loop: 1–1  |  End: None"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="20dp">
+                    android:orientation="horizontal"
+                    android:layout_marginTop="8dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Specifications"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:textColor="#FFFFFF" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSetLoopStart"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:text="Set Loop Start"
+                        android:textAllCaps="false"
+                        android:textSize="12sp"
+                        android:paddingHorizontal="4dp"
+                        app:backgroundTint="#20222C"
+                        app:cornerRadius="21dp" />
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="• Target resolution: 600 x 1000 (auto-scaled) or 1200 x 2000\n• Compression: 0% Store (auto-fixed)\n• Exports copy to Downloads/bootanimation*.zip\n• Works rootless via GalaxyPort system permission"
-                        android:textSize="13sp"
-                        android:lineSpacingExtra="4dp"
-                        android:textColor="#A0A4B0" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSetLoopEnd"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_marginHorizontal="4dp"
+                        android:text="Set Loop End"
+                        android:textAllCaps="false"
+                        android:textSize="12sp"
+                        android:paddingHorizontal="4dp"
+                        app:backgroundTint="#20222C"
+                        app:cornerRadius="21dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClearEnd"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="4dp"
+                        android:text="Loop to End"
+                        android:textAllCaps="false"
+                        android:textSize="12sp"
+                        android:paddingHorizontal="4dp"
+                        app:backgroundTint="#20222C"
+                        app:cornerRadius="21dp" />
                 </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-        </LinearLayout>
-    </ScrollView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-    <!-- Bottom Buttons -->
-    <LinearLayout
-        android:id="@+id/bottomArea"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
-        android:orientation="vertical"
-        android:paddingTop="12dp">
-
+        <!-- Build Button -->
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSelect"
+            android:id="@+id/btnBuildZip"
             android:layout_width="match_parent"
             android:layout_height="54dp"
-            android:text="Select boot animation .zip / Convert .mp4"
+            android:text="Build &amp; Save bootanimation.zip"
             android:textAllCaps="false"
             android:textSize="15sp"
             android:textStyle="bold"
-            app:backgroundTint="#20222C"
-            app:strokeColor="#30FFFFFF"
-            app:strokeWidth="1dp"
-            app:cornerRadius="27dp"
-            android:layout_marginBottom="8dp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnApply"
-            android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:text="Apply animation"
-            android:textAllCaps="false"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:enabled="false"
             app:backgroundTint="#0A6CFF"
-            app:cornerRadius="27dp"
-            android:layout_marginBottom="8dp" />
-
-        <TextView
-            android:id="@+id/btnReset"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:padding="8dp"
-            android:text="Restore Default Animation"
-            android:textSize="13sp"
-            android:textColor="#FF4B4B" />
+            app:cornerRadius="27dp" />
     </LinearLayout>
 
-</RelativeLayout>
+</FrameLayout>
