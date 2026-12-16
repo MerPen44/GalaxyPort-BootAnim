@@ -1,66 +1,76 @@
-package com.galaxyport.updater
+package com.galaxyport.bootanim
 
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
-import android.animation.ValueAnimator
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.os.PowerManager
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
-import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 class MainActivity : AppCompatActivity() {
 
-    private val otaUrl = "https://raw.githubusercontent.com/MerPen44/GalaxyPort-OTA/main/ota.json"
-    private var downloadUrl: String? = null
-    private var downloadId: Long = -1L
-    private var newVersionName: String = ""
+    private lateinit var layoutMain: View
+    private lateinit var layoutEditor: View
+    private lateinit var tvZipName: TextView
+    private lateinit var tvZipDetails: TextView
+    private lateinit var btnSelect: Button
+    private lateinit var btnApply: Button
+    private lateinit var btnReset: TextView
 
-    private lateinit var orbContainer: View
-    private lateinit var orbWarm: View
-    private lateinit var orbCool: View
-    private lateinit var layoutSplash: View
-    private lateinit var cardUpdate: View
-    private lateinit var tvBrandTitle: TextView
-    private lateinit var tvSubStatus: TextView
-    private lateinit var tvUpdateTitle: TextView
-    private lateinit var tvVersionTag: TextView
-    private lateinit var tvWhatsNewLabel: TextView
-    private lateinit var tvChangelog: TextView
-    private lateinit var tvUpdateInfo: TextView
-    private lateinit var tvFooterInfo: TextView
-    private lateinit var progressBar: LinearProgressIndicator
-    private lateinit var btnAction: Button
-    private lateinit var btnBack: View
+    // Editor views
+    private lateinit var btnEditorBack: View
+    private lateinit var btnEditorInfo: View
+    private lateinit var tvFrameCounter: TextView
+    private lateinit var ivFramePreview: ImageView
+    private lateinit var llThumbnails: LinearLayout
+    private lateinit var sbFrame: SeekBar
+    private lateinit var btnPrevFrame: Button
+    private lateinit var btnNextFrame: Button
+    private lateinit var tvRangeSummary: TextView
+    private lateinit var btnSetLoopStart: Button
+    private lateinit var btnSetLoopEnd: Button
+    private lateinit var btnClearEnd: Button
+    private lateinit var btnBuildZip: Button
 
-    private val sdMoveLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
-    ) { destUri: Uri? ->
-        if (destUri != null) {
-            moveDownloadedZipToUri(destUri)
-        }
+    private var selectedZipFile: File? = null
+
+    // Editor state
+    private val decodeExecutor = Executors.newSingleThreadExecutor()
+    private var editorRetriever: MediaMetadataRetriever? = null
+    @Volatile private var editorSessionId: Int = 0
+    private var totalFrames: Int = 1
+    private var currentFrame: Int = 0
+    private var loopStart: Int = 0
+    private var loopEnd: Int = 0
+    private var videoFps: Int = 24
+    private var videoDurationMs: Long = 3000L
+    private var isExporting: Boolean = false
+
+    private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let { handleSelectedFile(it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,304 +79,546 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.parseColor("#09090C")
         setContentView(R.layout.activity_main)
 
-        orbContainer = findViewById(R.id.orbContainer)
-        orbWarm = findViewById(R.id.orbWarm)
-        orbCool = findViewById(R.id.orbCool)
-        layoutSplash = findViewById(R.id.layoutSplash)
-        cardUpdate = findViewById(R.id.cardUpdate)
-        tvBrandTitle = findViewById(R.id.tvBrandTitle)
-        tvSubStatus = findViewById(R.id.tvSubStatus)
-        tvUpdateTitle = findViewById(R.id.tvUpdateTitle)
-        tvVersionTag = findViewById(R.id.tvVersionTag)
-        tvWhatsNewLabel = findViewById(R.id.tvWhatsNewLabel)
-        tvChangelog = findViewById(R.id.tvChangelog)
-        tvUpdateInfo = findViewById(R.id.tvUpdateInfo)
-        tvFooterInfo = findViewById(R.id.tvFooterInfo)
-        progressBar = findViewById(R.id.progressBar)
-        btnAction = findViewById(R.id.btnAction)
-        btnBack = findViewById(R.id.btnBack)
+        layoutMain = findViewById(R.id.layoutMain)
+        layoutEditor = findViewById(R.id.layoutEditor)
+        tvZipName = findViewById(R.id.tvZipName)
+        tvZipDetails = findViewById(R.id.tvZipDetails)
+        btnSelect = findViewById(R.id.btnSelect)
+        btnApply = findViewById(R.id.btnApply)
+        btnReset = findViewById(R.id.btnReset)
 
-        applyFonts()
-        startOrbEffects()
+        btnEditorBack = findViewById(R.id.btnEditorBack)
+        tvFrameCounter = findViewById(R.id.tvFrameCounter)
+        ivFramePreview = findViewById(R.id.ivFramePreview)
+        llThumbnails = findViewById(R.id.llThumbnails)
+        sbFrame = findViewById(R.id.sbFrame)
+        btnPrevFrame = findViewById(R.id.btnPrevFrame)
+        btnNextFrame = findViewById(R.id.btnNextFrame)
+        tvRangeSummary = findViewById(R.id.tvRangeSummary)
+        btnSetLoopStart = findViewById(R.id.btnSetLoopStart)
+        btnSetLoopEnd = findViewById(R.id.btnSetLoopEnd)
+        btnClearEnd = findViewById(R.id.btnClearEnd)
+        btnBuildZip = findViewById(R.id.btnBuildZip)
 
-        val installedVer = getProp("ro.galaxyport.version", "Beta 7")
-        val installedCode = getProp("ro.galaxyport.version_code", "9").toIntOrNull() ?: 9
-        tvFooterInfo.text = "GalaxyPort $installedVer (build $installedCode) • SM-P610"
+        btnSelect.setOnClickListener { filePicker.launch("*/*") }
+        btnApply.setOnClickListener { applyAnimation() }
+        btnReset.setOnClickListener { resetDefaultAnimation() }
 
-        btnBack.setOnClickListener {
-            if (cardUpdate.visibility == View.VISIBLE) {
-                crossfade(cardUpdate, layoutSplash)
-                btnAction.text = "Check for updates"
-                btnAction.tag = "CHECK"
-            } else {
-                finish()
+        btnEditorBack.setOnClickListener { if (!isExporting) closeEditor() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (layoutEditor.visibility == View.VISIBLE) {
+                    if (!isExporting) closeEditor()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
             }
-        }
+        })
 
-        btnAction.setOnClickListener {
-            when (btnAction.tag) {
-                "CHECK" -> checkForUpdates()
-                "DOWNLOAD" -> startDownload()
-                "REBOOT" -> showPostDownloadDialog()
-                else -> checkForUpdates()
-            }
-        }
-
-        ContextCompat.registerReceiver(
-            this,
-            onDownloadComplete,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_EXPORTED
+btnEditorInfo = findViewById(R.id.btnEditorInfo)
+btnEditorInfo.setOnClickListener {
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Frame Editor Guide")
+        .setMessage(
+            "• Set Loop Start:\nMarks the current frame as where the looping section begins. Frames before it play once as the Intro.\n\n" +
+            "• Set Loop End:\nMarks where the loop stops. Frames after it play once as the End animation when Android finishes booting.\n\n" +
+            "• Loop to End:\nLoops all the way to the final frame (no separate End animation).\n\n" +
+            "• -1 / +1 & Filmstrip:\nTap thumbnails or nudge 1 frame at a time for exact cuts."
         )
+        .setPositiveButton("Got it", null)
+        .show()
+}
 
-        checkForUpdates()
+        sbFrame.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) jumpToFrame(progress)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        btnPrevFrame.setOnClickListener { jumpToFrame((currentFrame - 1).coerceAtLeast(0)) }
+        btnNextFrame.setOnClickListener { jumpToFrame((currentFrame + 1).coerceAtMost(totalFrames - 1)) }
+
+        btnSetLoopStart.setOnClickListener {
+            loopStart = currentFrame
+            if (loopEnd < loopStart) loopEnd = loopStart
+            updateRangeText()
+        }
+
+        btnSetLoopEnd.setOnClickListener {
+            loopEnd = currentFrame
+            if (loopStart > loopEnd) loopStart = loopEnd
+            updateRangeText()
+        }
+
+        btnClearEnd.setOnClickListener {
+            loopEnd = totalFrames - 1
+            updateRangeText()
+        }
+
+        btnBuildZip.setOnClickListener { exportFromEditor() }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        try { unregisterReceiver(onDownloadComplete) } catch (_: Exception) {}
+        editorSessionId++
+        releaseEditorRetriever()
+        decodeExecutor.shutdownNow()
     }
 
-    private fun startOrbEffects() {
-        orbContainer.setRenderEffect(
-            RenderEffect.createBlurEffect(95f, 95f, Shader.TileMode.CLAMP)
-        )
-        ObjectAnimator.ofPropertyValuesHolder(
-            orbWarm,
-            PropertyValuesHolder.ofFloat(View.TRANSLATION_X, -26f, 22f),
-            PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, -24f, 18f),
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.15f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 1.15f)
-        ).apply {
-            duration = 5500
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
+    private fun releaseEditorRetriever() {
+        try { editorRetriever?.release() } catch (_: Exception) {}
+        editorRetriever = null
+    }
+
+    private fun getFileName(uri: Uri): String {
+        contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) return c.getString(idx)
         }
-        ObjectAnimator.ofPropertyValuesHolder(
-            orbCool,
-            PropertyValuesHolder.ofFloat(View.TRANSLATION_X, 24f, -20f),
-            PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, 28f, -18f),
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1.1f, 0.95f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.1f, 0.95f)
-        ).apply {
-            duration = 6500
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
+        return uri.lastPathSegment ?: "file"
+    }
+
+    private fun handleSelectedFile(uri: Uri) {
+        val name = getFileName(uri).lowercase()
+        val mime = contentResolver.getType(uri) ?: ""
+        if (name.endsWith(".mp4") || mime.startsWith("video/")) {
+            openEditor(uri)
+        } else {
+            btnSelect.isEnabled = false
+            btnApply.isEnabled = false
+            tvZipName.text = "Checking ZIP..."
+            tvZipDetails.text = "Validating desc.txt and compression..."
+            Thread { parseAndEnsureStoredZip(uri) }.start()
         }
     }
 
-    private fun applyFonts() {
-        val assetBold = tryLoadAssetFont("fonts/SamsungSharpSans-Bold.ttf")
-            ?: tryLoadAssetFont("fonts/SamsungSharpSans.ttf")
-        val assetReg = tryLoadAssetFont("fonts/SamsungSharpSans-Regular.ttf") ?: assetBold
-        val sysBold = assetBold
-            ?: tryLoadSysFont("/system/fonts/SamsungOneUI-700.ttf")
-            ?: tryLoadSysFont("/system/fonts/OneUISans-VF.ttf")
-            ?: Typeface.create("sans-serif-medium", Typeface.BOLD)
-        val sysReg = assetReg
-            ?: tryLoadSysFont("/system/fonts/SamsungOneUI-Regular.ttf")
-            ?: tryLoadSysFont("/system/fonts/OneUISans-VF.ttf")
-            ?: Typeface.create("sans-serif", Typeface.NORMAL)
+    private fun openEditor(uri: Uri) {
+        val mySession = ++editorSessionId
+        layoutMain.visibility = View.GONE
+        layoutEditor.visibility = View.VISIBLE
+        ivFramePreview.setImageDrawable(null)
+        llThumbnails.removeAllViews()
+        tvFrameCounter.text = "Loading..."
+        tvRangeSummary.text = "Loading frames..."
+        btnBuildZip.isEnabled = false
 
-        tvBrandTitle.typeface = sysBold
-        tvUpdateTitle.typeface = sysBold
-        tvWhatsNewLabel.typeface = sysBold
-        btnAction.typeface = sysBold
-        tvSubStatus.typeface = sysReg
-        tvVersionTag.typeface = sysBold
-        tvChangelog.typeface = sysReg
-        tvUpdateInfo.typeface = sysReg
-        tvFooterInfo.typeface = sysReg
-    }
-
-    private fun tryLoadAssetFont(path: String): Typeface? = try {
-        Typeface.createFromAsset(assets, path)
-    } catch (_: Exception) { null }
-
-    private fun tryLoadSysFont(path: String): Typeface? = try {
-        val f = File(path)
-        if (f.exists()) Typeface.createFromFile(f) else null
-    } catch (_: Exception) { null }
-
-    private fun crossfade(hideView: View, showView: View) {
-        if (showView.visibility == View.VISIBLE) return
-        hideView.animate().alpha(0f).translationY(-20f).setDuration(220).withEndAction {
-            hideView.visibility = View.GONE
-            hideView.translationY = 0f
-            showView.alpha = 0f
-            showView.translationY = 30f
-            showView.visibility = View.VISIBLE
-            showView.animate().alpha(1f).translationY(0f).setDuration(320)
-                .setInterpolator(AccelerateDecelerateInterpolator()).start()
-        }.start()
-    }
-
-    private fun checkForUpdates() {
-        crossfade(cardUpdate, layoutSplash)
-        progressBar.visibility = View.VISIBLE
-        tvSubStatus.text = "Checking for software updates..."
-        btnAction.isEnabled = false
-
-        Thread {
+        decodeExecutor.execute {
+            if (mySession != editorSessionId) return@execute
             try {
-                val conn = URL("$otaUrl?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.setRequestProperty("User-Agent", "GalaxyPortUpdater/1.0")
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(text)
+                releaseEditorRetriever()
 
-                val remoteCode = json.getInt("versionCode")
-                newVersionName = json.getString("version")
-                val changelog = json.optString("changelog", "Stability and reliability improvements.")
-                downloadUrl = json.getString("url")
+                // Copy picked video to a fresh local file so ContentResolver never serves a stale FD
+                val localVideo = File(cacheDir, "input_video.mp4")
+                if (localVideo.exists()) localVideo.delete()
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(localVideo).use { output -> input.copyTo(output) }
+                }
 
-                val installedVer = getProp("ro.galaxyport.version", "Beta 7")
-                val installedCode = getProp("ro.galaxyport.version_code", "9").toIntOrNull() ?: 9
+                val r = MediaMetadataRetriever()
+                r.setDataSource(localVideo.absolutePath)
+                if (mySession != editorSessionId) {
+                    r.release()
+                    return@execute
+                }
+                editorRetriever = r
+
+                videoDurationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(100L) ?: 3000L
+                videoFps = 24
+                totalFrames = ((videoDurationMs * videoFps.toLong()) / 1000L).toInt().coerceIn(1, 240)
+
+                currentFrame = 0
+                loopStart = 0
+                loopEnd = totalFrames - 1
 
                 runOnUiThread {
-                    progressBar.visibility = View.GONE
-                    if (remoteCode > installedCode) {
-                        tvVersionTag.text = "GalaxyPort $newVersionName"
-                        tvChangelog.text = changelog
-                        tvUpdateInfo.text = "• Installed: $installedVer (build $installedCode)\n• New version: $newVersionName (build $remoteCode)\n• Flash in Recovery without wiping /data"
-                        crossfade(layoutSplash, cardUpdate)
-                        btnAction.text = "Download files"
-                        btnAction.tag = "DOWNLOAD"
-                    } else {
-                        tvSubStatus.text = "Your software is up to date."
-                        btnAction.text = "Check for updates"
-                        btnAction.tag = "CHECK"
+                    if (mySession != editorSessionId) return@runOnUiThread
+                    sbFrame.max = (totalFrames - 1).coerceAtLeast(0)
+                    sbFrame.progress = 0
+                    updateRangeText()
+                    btnBuildZip.isEnabled = true
+                }
+
+                // Load frame 0 into big preview right away
+                jumpToFrame(0)
+
+                // Fast hardware-scaled filmstrip (~18 thumbnails, loads in < 1s)
+                val thumbCount = minOf(18, totalFrames)
+                val thumbStep = maxOf(1, totalFrames / thumbCount)
+                val density = resources.displayMetrics.density
+                val thumbW = (40 * density).toInt()
+                val thumbH = (62 * density).toInt()
+                val pad = (2 * density).toInt()
+
+                var idx = 0
+                while (idx < totalFrames) {
+                    if (mySession != editorSessionId || editorRetriever == null) break
+                    val frameIdx = idx
+                    val timeUs = (frameIdx.toLong() * 1_000_000L) / videoFps.toLong()
+                    val thumb = r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 96, 160)
+                    if (thumb != null) {
+                        runOnUiThread {
+                            if (mySession == editorSessionId && layoutEditor.visibility == View.VISIBLE) {
+                                val iv = ImageView(this).apply {
+                                    layoutParams = LinearLayout.LayoutParams(thumbW, thumbH).apply {
+                                        setMargins(pad, 0, pad, 0)
+                                    }
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    setImageBitmap(thumb)
+                                    setOnClickListener { jumpToFrame(frameIdx) }
+                                }
+                                llThumbnails.addView(iv)
+                            }
+                        }
                     }
-                    btnAction.isEnabled = true
+                    idx += thumbStep
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    progressBar.visibility = View.GONE
-                    tvSubStatus.text = "Check failed: ${e.javaClass.simpleName}"
-                    btnAction.text = "Retry"
-                    btnAction.tag = "CHECK"
-                    btnAction.isEnabled = true
+                    if (mySession == editorSessionId) {
+                        Toast.makeText(this, "Failed to open MP4: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        closeEditor()
+                    }
                 }
-            }
-        }.start()
-    }
-
-    private fun startDownload() {
-        val url = downloadUrl ?: return
-        crossfade(cardUpdate, layoutSplash)
-        progressBar.visibility = View.VISIBLE
-        tvSubStatus.text = "Downloading update..."
-        btnAction.isEnabled = false
-
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle("GalaxyPort $newVersionName")
-            .setDescription("Downloading update...")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "GalaxyPort-$newVersionName.zip")
-
-        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        downloadId = dm.enqueue(request)
-    }
-
-    private val onDownloadComplete = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-            if (id != downloadId) return
-            runOnUiThread {
-                progressBar.visibility = View.GONE
-                tvSubStatus.text = "Download complete!\nReady to move to SD card or reboot to Recovery."
-                btnAction.text = "Install / Move to SD"
-                btnAction.tag = "REBOOT"
-                btnAction.isEnabled = true
-                showPostDownloadDialog()
             }
         }
     }
 
-    private fun showPostDownloadDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Update Downloaded")
-            .setMessage("Would you like to move GalaxyPort-$newVersionName.zip to your SD card before rebooting to Recovery?")
-            .setPositiveButton("Move to SD Card") { _, _ ->
-                sdMoveLauncher.launch("GalaxyPort-$newVersionName.zip")
-            }
-            .setNeutralButton("Reboot to Recovery") { _, _ ->
-                rebootToRecovery()
-            }
-            .setNegativeButton("Later", null)
-            .show()
+    private fun closeEditor() {
+        editorSessionId++
+        layoutEditor.visibility = View.GONE
+        layoutMain.visibility = View.VISIBLE
+        ivFramePreview.setImageDrawable(null)
+        llThumbnails.removeAllViews()
+        releaseEditorRetriever()
     }
 
-    private fun moveDownloadedZipToUri(destUri: Uri) {
-        progressBar.visibility = View.VISIBLE
-        tvSubStatus.text = "Moving update zip to SD card..."
-        btnAction.isEnabled = false
+private fun jumpToFrame(frameIdx: Int) {
+        val clamped = frameIdx.coerceIn(0, (totalFrames - 1).coerceAtLeast(0))
+        currentFrame = clamped
+        val mySession = editorSessionId
+
+        runOnUiThread {
+            if (mySession == editorSessionId && layoutEditor.visibility == View.VISIBLE) {
+                sbFrame.progress = clamped
+                tvFrameCounter.text = "Frame ${clamped + 1} / $totalFrames"
+            }
+        }
+
+        decodeExecutor.execute {
+            if (mySession != editorSessionId || currentFrame != clamped) return@execute
+            val r = editorRetriever ?: return@execute
+            val timeUs = (clamped.toLong() * 1_000_000L) / videoFps.toLong()
+            val preview = r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 450, 750)
+                ?: r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 450, 750)
+                ?: return@execute
+            runOnUiThread {
+                if (mySession == editorSessionId && currentFrame == clamped && layoutEditor.visibility == View.VISIBLE) {
+                    ivFramePreview.setImageBitmap(preview)
+                }
+            }
+        }
+    }
+
+    private fun updateRangeText() {
+        val introText = if (loopStart > 0) "1–$loopStart" else "None"
+        val loopText = "${loopStart + 1}–${loopEnd + 1}"
+        val endText = if (loopEnd < totalFrames - 1) "${loopEnd + 2}–$totalFrames" else "None"
+        tvRangeSummary.text = "Intro: $introText  |  Loop: $loopText  |  End: $endText"
+    }
+
+    private fun exportFromEditor() {
+        val r = editorRetriever ?: return
+        val mySession = editorSessionId
+        isExporting = true
+        btnBuildZip.isEnabled = false
+        btnSetLoopStart.isEnabled = false
+        btnSetLoopEnd.isEnabled = false
+        btnClearEnd.isEnabled = false
+        btnPrevFrame.isEnabled = false
+        btnNextFrame.isEnabled = false
+        sbFrame.isEnabled = false
+
+        val savedLoopStart = loopStart
+        val savedLoopEnd = loopEnd
+        val savedTotal = totalFrames
+        val fps = videoFps
+
+        decodeExecutor.execute {
+            try {
+                val outZip = File(cacheDir, "bootanimation.zip")
+                val hasIntro = savedLoopStart > 0
+                val hasEnd = savedLoopEnd < savedTotal - 1
+
+                val descSb = StringBuilder("600 1000 $fps\n")
+                if (!hasIntro && !hasEnd) {
+                    descSb.append("p 0 0 part0\n")
+                } else if (hasIntro && !hasEnd) {
+                    descSb.append("c 1 0 part0\n")
+                    descSb.append("p 0 0 part1\n")
+                } else if (!hasIntro && hasEnd) {
+                    descSb.append("p 0 0 part0\n")
+                    descSb.append("c 1 0 part1\n")
+                } else {
+                    descSb.append("c 1 0 part0\n")
+                    descSb.append("p 0 0 part1\n")
+                    descSb.append("c 1 0 part2\n")
+                }
+
+                ZipOutputStream(FileOutputStream(outZip)).use { zos ->
+                    writeStoredEntry(zos, "desc.txt", descSb.toString().toByteArray(Charsets.UTF_8))
+
+                    for (i in 0 until savedTotal) {
+                        if (mySession != editorSessionId) return@execute
+                        val timeUs = (i.toLong() * 1_000_000L) / fps.toLong()
+                        val frame = r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 600, 1000)
+                            ?: r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 600, 1000)
+                            ?: continue
+
+                        val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(canvasBmp)
+                        canvas.drawColor(Color.BLACK)
+                        val scale = minOf(600f / frame.width, 1000f / frame.height)
+                        val w = (frame.width * scale).toInt().coerceAtLeast(1)
+                        val h = (frame.height * scale).toInt().coerceAtLeast(1)
+                        val scaled = Bitmap.createScaledBitmap(frame, w, h, true)
+                        canvas.drawBitmap(scaled, (600f - w) / 2f, (1000f - h) / 2f, null)
+
+                        val bos = ByteArrayOutputStream()
+                        canvasBmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
+
+                        val folder = when {
+                            !hasIntro && !hasEnd -> "part0"
+                            hasIntro && !hasEnd -> if (i < savedLoopStart) "part0" else "part1"
+                            !hasIntro && hasEnd -> if (i <= savedLoopEnd) "part0" else "part1"
+                            else -> when {
+                                i < savedLoopStart -> "part0"
+                                i <= savedLoopEnd -> "part1"
+                                else -> "part2"
+                            }
+                        }
+                        writeStoredEntry(zos, String.format("%s/%04d.png", folder, i + 1), bos.toByteArray())
+
+                        frame.recycle()
+                        scaled.recycle()
+                        canvasBmp.recycle()
+
+                        if (i % 5 == 0 || i == savedTotal - 1) {
+                            runOnUiThread { btnBuildZip.text = "Exporting ${i + 1} / $savedTotal..." }
+                        }
+                    }
+                }
+
+                selectedZipFile = outZip
+                val savedPath = saveToDownloads(outZip)
+                val sizeMb = outZip.length() / (1024.0 * 1024.0)
+
+                runOnUiThread {
+                    isExporting = false
+                    btnBuildZip.text = "Build & Save bootanimation.zip"
+                    btnBuildZip.isEnabled = true
+                    btnSetLoopStart.isEnabled = true
+                    btnSetLoopEnd.isEnabled = true
+                    btnClearEnd.isEnabled = true
+                    btnPrevFrame.isEnabled = true
+                    btnNextFrame.isEnabled = true
+                    sbFrame.isEnabled = true
+
+                    closeEditor()
+                    tvZipName.text = "Saved to $savedPath"
+                    tvZipDetails.text = "• ${tvRangeSummary.text}\n• Resolution: 600 x 1000 @ $fps FPS\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
+                    btnApply.isEnabled = true
+                    Toast.makeText(this, "Saved to $savedPath", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    isExporting = false
+                    btnBuildZip.text = "Build & Save bootanimation.zip"
+                    btnBuildZip.isEnabled = true
+                    btnSetLoopStart.isEnabled = true
+                    btnSetLoopEnd.isEnabled = true
+                    btnClearEnd.isEnabled = true
+                    btnPrevFrame.isEnabled = true
+                    btnNextFrame.isEnabled = true
+                    sbFrame.isEnabled = true
+                    Toast.makeText(this, "Export failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun writeStoredEntry(zos: ZipOutputStream, entryName: String, bytes: ByteArray) {
+        val crc = CRC32().apply { update(bytes) }
+        val entry = ZipEntry(entryName).apply {
+            method = ZipEntry.STORED
+            size = bytes.size.toLong()
+            compressedSize = bytes.size.toLong()
+            this.crc = crc.value
+        }
+        zos.putNextEntry(entry)
+        zos.write(bytes)
+        zos.closeEntry()
+    }
+
+    private fun saveToDownloads(srcFile: File): String {
+        val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        var name = "bootanimation.zip"
+        var idx = 1
+        while (File(dlDir, name).exists() || downloadExistsInMediaStore(name)) {
+            name = "bootanimation_$idx.zip"
+            idx++
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("MediaStore insert failed")
+        contentResolver.openOutputStream(uri)?.use { out ->
+            srcFile.inputStream().use { inp -> inp.copyTo(out) }
+        }
+        return "Downloads/$name"
+    }
+
+    private fun downloadExistsInMediaStore(displayName: String): Boolean {
+        val proj = arrayOf(MediaStore.Downloads._ID)
+        val sel = "${MediaStore.Downloads.DISPLAY_NAME}=?"
+        contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, arrayOf(displayName), null)?.use {
+            return it.count > 0
+        }
+        return false
+    }
+
+    private fun parseAndEnsureStoredZip(uri: Uri) {
+        try {
+            val destFile = File(cacheDir, "bootanimation.zip")
+            var hasDesc = false
+            var needsRepack = false
+            var resolutionInfo = "Unknown"
+
+            ZipInputStream(contentResolver.openInputStream(uri)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    if (entry.name == "desc.txt") {
+                        hasDesc = true
+                        val firstLine = zis.bufferedReader().readLine()
+                        if (!firstLine.isNullOrBlank()) {
+                            val p = firstLine.trim().split("\\s+".toRegex())
+                            if (p.size >= 3) resolutionInfo = "${p[0]} x ${p[1]} @ ${p[2]} FPS"
+                        }
+                    }
+                    if (!entry.isDirectory && entry.method != ZipEntry.STORED) needsRepack = true
+                    entry = zis.nextEntry
+                }
+            }
+
+            if (!hasDesc) {
+                runOnUiThread {
+                    tvZipName.text = "Invalid Animation"
+                    tvZipDetails.text = "Error: desc.txt was not found inside this ZIP."
+                    btnSelect.isEnabled = true
+                    btnApply.isEnabled = false
+                }
+                return
+            }
+
+            if (needsRepack) {
+                ZipInputStream(contentResolver.openInputStream(uri)).use { zis ->
+                    ZipOutputStream(FileOutputStream(destFile)).use { zos ->
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            if (!entry.isDirectory) writeStoredEntry(zos, entry.name, zis.readBytes())
+                            entry = zis.nextEntry
+                        }
+                    }
+                }
+            } else {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destFile).use { output -> input.copyTo(output) }
+                }
+            }
+
+            selectedZipFile = destFile
+            val savedPath = saveToDownloads(destFile)
+            val sizeMb = destFile.length() / (1024.0 * 1024.0)
+            runOnUiThread {
+                tvZipName.text = "Saved to $savedPath"
+                tvZipDetails.text = "• Resolution: $resolutionInfo\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (${if (needsRepack) "Auto-fixed" else "Valid"})"
+                btnSelect.isEnabled = true
+                btnApply.isEnabled = true
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                tvZipName.text = "Selection failed"
+                tvZipDetails.text = e.localizedMessage
+                btnSelect.isEnabled = true
+                btnApply.isEnabled = false
+            }
+        }
+    }
+
+    private fun applyAnimation() {
+        val file = selectedZipFile ?: return
+        btnApply.isEnabled = false
+        btnApply.text = "Applying..."
 
         Thread {
-            var moved = false
-            var err = ""
+            var success = false
+            var errMsg = ""
             try {
-                val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val srcUri = dm.getUriForDownloadedFile(downloadId)
-                    ?: throw IllegalStateException("Downloaded file not found")
-                contentResolver.openInputStream(srcUri)?.use { inp ->
-                    contentResolver.openOutputStream(destUri)?.use { out ->
-                        inp.copyTo(out)
-                    } ?: throw IllegalStateException("Cannot write to selected location")
-                }
-                dm.remove(downloadId)
-                moved = true
+                val targetDir = File("/data/misc/bootanim")
+                if (!targetDir.exists()) targetDir.mkdirs()
+                val targetFile = File(targetDir, "bootanimation.zip")
+                file.copyTo(targetFile, overwrite = true)
+                targetFile.setReadable(true, false)
+                success = true
             } catch (e: Exception) {
-                err = e.localizedMessage ?: "Move failed"
+                errMsg = e.localizedMessage ?: "Write failed"
             }
 
             runOnUiThread {
-                progressBar.visibility = View.GONE
-                btnAction.isEnabled = true
-                if (moved) {
-                    tvSubStatus.text = "Moved to SD card! Ready to reboot to Recovery."
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle("Moved to SD Card")
-                        .setMessage("Update zip is saved on your SD card. Reboot to Recovery now?")
-                        .setPositiveButton("Reboot to Recovery") { _, _ -> rebootToRecovery() }
-                        .setNegativeButton("Later", null)
-                        .show()
-                } else {
-                    Toast.makeText(this, "Move failed: $err", Toast.LENGTH_LONG).show()
-                }
+                btnApply.isEnabled = true
+                btnApply.text = "Apply animation"
+                Toast.makeText(
+                    this,
+                    if (success) "Boot animation applied! Reboot to test." else "Failed: $errMsg",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }.start()
     }
 
-    private fun rebootToRecovery() {
-        try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            pm.reboot("recovery")
-        } catch (e: SecurityException) {
-            Toast.makeText(
-                this,
-                "Reboot permission missing — make sure app is in /system/priv-app/ with privapp-permissions!",
-                Toast.LENGTH_LONG
-            ).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Reboot failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-        }
-    }
+    private fun resetDefaultAnimation() {
+        Thread {
+            var success = false
+            var errMsg = ""
+            try {
+                val stockFile = File("/system/media/bootanimation_stock.zip")
+                val targetFile = File("/data/misc/bootanim/bootanimation.zip")
+                if (stockFile.exists()) {
+                    stockFile.copyTo(targetFile, overwrite = true)
+                    targetFile.setReadable(true, false)
+                    success = true
+                } else {
+                    errMsg = "Stock backup not found"
+                }
+            } catch (e: Exception) {
+                errMsg = e.localizedMessage ?: "Restore failed"
+            }
 
-    // Reflection avoids Runtime.exec("getprop") which SELinux blocks in priv-app
-    private fun getProp(key: String, def: String): String {
-        return try {
-            val cls = Class.forName("android.os.SystemProperties")
-            val get = cls.getMethod("get", String::class.java, String::class.java)
-            val v = get.invoke(null, key, def) as? String
-            if (v.isNullOrEmpty()) def else v
-        } catch (_: Exception) {
-            def
-        }
+            runOnUiThread {
+                if (success) {
+                    tvZipName.text = "Stock restored"
+                    tvZipDetails.text = "Restored stock GalaxyPort bootanimation.zip."
+                    btnApply.isEnabled = false
+                    Toast.makeText(this, "Stock animation restored!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Failed: $errMsg", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
     }
 }
