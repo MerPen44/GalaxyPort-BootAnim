@@ -1,5 +1,6 @@
 package com.galaxyport.bootanim
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,6 +42,7 @@ class MainActivity : AppCompatActivity() {
 
     // Editor views
     private lateinit var btnEditorBack: View
+    private lateinit var btnEditorInfo: View
     private lateinit var tvFrameCounter: TextView
     private lateinit var ivFramePreview: ImageView
     private lateinit var llThumbnails: LinearLayout
@@ -113,6 +115,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+
+btnEditorInfo = findViewById(R.id.btnEditorInfo)
+btnEditorInfo.setOnClickListener {
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Frame Editor Guide")
+        .setMessage(
+            "• Set Loop Start:\nMarks the current frame as where the looping section begins. Frames before it play once as the Intro.\n\n" +
+            "• Set Loop End:\nMarks where the loop stops. Frames after it play once as the End animation when Android finishes booting.\n\n" +
+            "• Loop to End:\nLoops all the way to the final frame (no separate End animation).\n\n" +
+            "• -1 / +1 & Filmstrip:\nTap thumbnails or nudge 1 frame at a time for exact cuts."
+        )
+        .setPositiveButton("Got it", null)
+        .show()
+}
 
         sbFrame.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
