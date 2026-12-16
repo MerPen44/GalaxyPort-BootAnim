@@ -279,12 +279,17 @@ class MainActivity : AppCompatActivity() {
         releaseEditorRetriever()
     }
 
-    private fun jumpToFrame(frameIdx: Int) {
+private fun jumpToFrame(frameIdx: Int) {
         val clamped = frameIdx.coerceIn(0, (totalFrames - 1).coerceAtLeast(0))
         currentFrame = clamped
-        sbFrame.progress = clamped
-        tvFrameCounter.text = "Frame ${clamped + 1} / $totalFrames"
         val mySession = editorSessionId
+
+        runOnUiThread {
+            if (mySession == editorSessionId && layoutEditor.visibility == View.VISIBLE) {
+                sbFrame.progress = clamped
+                tvFrameCounter.text = "Frame ${clamped + 1} / $totalFrames"
+            }
+        }
 
         decodeExecutor.execute {
             if (mySession != editorSessionId || currentFrame != clamped) return@execute
