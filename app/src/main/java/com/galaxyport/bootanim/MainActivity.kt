@@ -10,15 +10,20 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.View
 import android.widget.Button
-import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -26,16 +31,40 @@ import java.util.zip.ZipOutputStream
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var layoutMain: View
+    private lateinit var layoutEditor: View
     private lateinit var tvZipName: TextView
     private lateinit var tvZipDetails: TextView
-    private lateinit var etIntroFrames: EditText
-    private lateinit var etLoopFrames: EditText
-    private lateinit var etEndFrames: EditText
     private lateinit var btnSelect: Button
     private lateinit var btnApply: Button
     private lateinit var btnReset: TextView
 
+    // Editor views
+    private lateinit var btnEditorBack: View
+    private lateinit var tvFrameCounter: TextView
+    private lateinit var ivFramePreview: ImageView
+    private lateinit var llThumbnails: LinearLayout
+    private lateinit var sbFrame: SeekBar
+    private lateinit var btnPrevFrame: Button
+    private lateinit var btnNextFrame: Button
+    private lateinit var tvRangeSummary: TextView
+    private lateinit var btnSetLoopStart: Button
+    private lateinit var btnSetLoopEnd: Button
+    private lateinit var btnClearEnd: Button
+    private lateinit var btnBuildZip: Button
+
     private var selectedZipFile: File? = null
+
+    // Editor state
+    private val decodeExecutor = Executors.newSingleThreadExecutor()
+    private var editorRetriever: MediaMetadataRetriever? = null
+    private var editorUri: Uri? = null
+    private var totalFrames: Int = 1
+    private var currentFrame: Int = 0
+    private var loopStart: Int = 0
+    private var loopEnd: Int = 0
+    private var videoFps: Int = 24
+    private var isExporting: Boolean = false
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let { handleSelectedFile(it) }
@@ -47,18 +76,83 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.parseColor("#09090C")
         setContentView(R.layout.activity_main)
 
+        layoutMain = findViewById(R.id.layoutMain)
+        layoutEditor = findViewById(R.id.layoutEditor)
         tvZipName = findViewById(R.id.tvZipName)
         tvZipDetails = findViewById(R.id.tvZipDetails)
-        etIntroFrames = findViewById(R.id.etIntroFrames)
-        etLoopFrames = findViewById(R.id.etLoopFrames)
-        etEndFrames = findViewById(R.id.etEndFrames)
         btnSelect = findViewById(R.id.btnSelect)
         btnApply = findViewById(R.id.btnApply)
         btnReset = findViewById(R.id.btnReset)
 
+        btnEditorBack = findViewById(R.id.btnEditorBack)
+        tvFrameCounter = findViewById(R.id.tvFrameCounter)
+        ivFramePreview = findViewById(R.id.ivFramePreview)
+        llThumbnails = findViewById(R.id.llThumbnails)
+        sbFrame = findViewById(R.id.sbFrame)
+        btnPrevFrame = findViewById(R.id.btnPrevFrame)
+        btnNextFrame = findViewById(R.id.btnNextFrame)
+        tvRangeSummary = findViewById(R.id.tvRangeSummary)
+        btnSetLoopStart = findViewById(R.id.btnSetLoopStart)
+        btnSetLoopEnd = findViewById(R.id.btnSetLoopEnd)
+        btnClearEnd = findViewById(R.id.btnClearEnd)
+        btnBuildZip = findViewById(R.id.btnBuildZip)
+
         btnSelect.setOnClickListener { filePicker.launch("*/*") }
         btnApply.setOnClickListener { applyAnimation() }
         btnReset.setOnClickListener { resetDefaultAnimation() }
+
+        btnEditorBack.setOnClickListener { closeEditor() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (layoutEditor.visibility == View.VISIBLE) {
+                    if (!isExporting) closeEditor()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
+        sbFrame.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) jumpToFrame(progress)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        btnPrevFrame.setOnClickListener { jumpToFrame((currentFrame - 1).coerceAtLeast(0)) }
+        btnNextFrame.setOnClickListener { jumpToFrame((currentFrame + 1).coerceAtMost(totalFrames - 1)) }
+
+        btnSetLoopStart.setOnClickListener {
+            loopStart = currentFrame
+            if (loopEnd < loopStart) loopEnd = loopStart
+            updateRangeText()
+        }
+
+        btnSetLoopEnd.setOnClickListener {
+            loopEnd = currentFrame
+            if (loopStart > loopEnd) loopStart = loopEnd
+            updateRangeText()
+        }
+
+        btnClearEnd.setOnClickListener {
+            loopEnd = totalFrames - 1
+            updateRangeText()
+        }
+
+        btnBuildZip.setOnClickListener { exportFromEditor() }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        releaseEditorRetriever()
+        decodeExecutor.shutdownNow()
+    }
+
+    private fun releaseEditorRetriever() {
+        try { editorRetriever?.release() } catch (_: Exception) {}
+        editorRetriever = null
     }
 
     private fun getFileName(uri: Uri): String {
@@ -72,20 +166,245 @@ class MainActivity : AppCompatActivity() {
     private fun handleSelectedFile(uri: Uri) {
         val name = getFileName(uri).lowercase()
         val mime = contentResolver.getType(uri) ?: ""
-        btnSelect.isEnabled = false
-        btnApply.isEnabled = false
-
         if (name.endsWith(".mp4") || mime.startsWith("video/")) {
-            val introReq = etIntroFrames.text.toString().toIntOrNull() ?: 0
-            val loopReq = etLoopFrames.text.toString().toIntOrNull() ?: 0
-            val endReq = etEndFrames.text.toString().toIntOrNull() ?: 0
-            tvZipName.text = "Converting video..."
-            tvZipDetails.text = "Extracting frames (600x1000 @ 24fps)..."
-            Thread { convertMp4ToBootAnim(uri, introReq, loopReq, endReq) }.start()
+            openEditor(uri)
         } else {
+            btnSelect.isEnabled = false
+            btnApply.isEnabled = false
             tvZipName.text = "Checking ZIP..."
             tvZipDetails.text = "Validating desc.txt and compression..."
             Thread { parseAndEnsureStoredZip(uri) }.start()
+        }
+    }
+
+    private fun openEditor(uri: Uri) {
+        editorUri = uri
+        layoutMain.visibility = View.GONE
+        layoutEditor.visibility = View.VISIBLE
+        llThumbnails.removeAllViews()
+        tvFrameCounter.text = "Loading..."
+        btnBuildZip.isEnabled = false
+
+        decodeExecutor.execute {
+            try {
+                releaseEditorRetriever()
+                val r = MediaMetadataRetriever()
+                r.setDataSource(this, uri)
+                editorRetriever = r
+
+                val durationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
+                val rawCount = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
+                val calcFps = if (rawCount != null && durationMs > 0) ((rawCount * 1000L) / durationMs).toInt().coerceIn(12, 30) else 24
+                videoFps = calcFps
+                val est = ((durationMs * videoFps.toLong()) / 1000L).toInt().coerceAtLeast(1)
+                totalFrames = minOf(rawCount ?: est, 240).coerceAtLeast(1)
+
+                currentFrame = 0
+                loopStart = 0
+                loopEnd = totalFrames - 1
+
+                runOnUiThread {
+                    sbFrame.max = (totalFrames - 1).coerceAtLeast(0)
+                    sbFrame.progress = 0
+                    updateRangeText()
+                    btnBuildZip.isEnabled = true
+                }
+
+                // Show first frame immediately
+                jumpToFrame(0)
+
+                // Build ~30 lightweight thumbnails for the filmstrip
+                val thumbStep = maxOf(1, totalFrames / 30)
+                val density = resources.displayMetrics.density
+                val thumbW = (40 * density).toInt()
+                val thumbH = (62 * density).toInt()
+                val pad = (2 * density).toInt()
+
+                var idx = 0
+                while (idx < totalFrames) {
+                    if (editorRetriever == null) break
+                    val frameIdx = idx
+                    val raw = getFrameSafe(r, frameIdx)
+                    if (raw != null) {
+                        val thumb = Bitmap.createScaledBitmap(raw, thumbW, thumbH, false)
+                        raw.recycle()
+                        runOnUiThread {
+                            if (layoutEditor.visibility == View.VISIBLE) {
+                                val iv = ImageView(this).apply {
+                                    layoutParams = LinearLayout.LayoutParams(thumbW, thumbH).apply {
+                                        setMargins(pad, 0, pad, 0)
+                                    }
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    setImageBitmap(thumb)
+                                    setOnClickListener { jumpToFrame(frameIdx) }
+                                }
+                                llThumbnails.addView(iv)
+                            }
+                        }
+                    }
+                    idx += thumbStep
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Failed to open MP4: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    closeEditor()
+                }
+            }
+        }
+    }
+
+    private fun closeEditor() {
+        layoutEditor.visibility = View.GONE
+        layoutMain.visibility = View.VISIBLE
+        releaseEditorRetriever()
+    }
+
+    private fun getFrameSafe(r: MediaMetadataRetriever, frameIdx: Int): Bitmap? {
+        return try {
+            r.getFrameAtIndex(frameIdx)
+        } catch (_: Exception) {
+            val timeUs = (frameIdx.toLong() * 1_000_000L) / videoFps.toLong()
+            r.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
+    }
+
+    private fun jumpToFrame(frameIdx: Int) {
+        val clamped = frameIdx.coerceIn(0, (totalFrames - 1).coerceAtLeast(0))
+        currentFrame = clamped
+        sbFrame.progress = clamped
+        tvFrameCounter.text = "Frame ${clamped + 1} / $totalFrames"
+
+        decodeExecutor.execute {
+            val r = editorRetriever ?: return@execute
+            val bmp = getFrameSafe(r, clamped) ?: return@execute
+            val preview = Bitmap.createScaledBitmap(bmp, 450, 750, true)
+            bmp.recycle()
+            runOnUiThread {
+                if (currentFrame == clamped && layoutEditor.visibility == View.VISIBLE) {
+                    ivFramePreview.setImageBitmap(preview)
+                }
+            }
+        }
+    }
+
+    private fun updateRangeText() {
+        val introText = if (loopStart > 0) "1–$loopStart" else "None"
+        val loopText = "${loopStart + 1}–${loopEnd + 1}"
+        val endText = if (loopEnd < totalFrames - 1) "${loopEnd + 2}–$totalFrames" else "None"
+        tvRangeSummary.text = "Intro: $introText  |  Loop: $loopText  |  End: $endText"
+    }
+
+    private fun exportFromEditor() {
+        val r = editorRetriever ?: return
+        isExporting = true
+        btnBuildZip.isEnabled = false
+        btnSetLoopStart.isEnabled = false
+        btnSetLoopEnd.isEnabled = false
+        btnClearEnd.isEnabled = false
+        btnPrevFrame.isEnabled = false
+        btnNextFrame.isEnabled = false
+        sbFrame.isEnabled = false
+
+        val savedLoopStart = loopStart
+        val savedLoopEnd = loopEnd
+        val savedTotal = totalFrames
+        val fps = videoFps
+
+        decodeExecutor.execute {
+            try {
+                val outZip = File(cacheDir, "bootanimation.zip")
+                val hasIntro = savedLoopStart > 0
+                val hasEnd = savedLoopEnd < savedTotal - 1
+
+                val descSb = StringBuilder("600 1000 $fps\n")
+                if (!hasIntro && !hasEnd) {
+                    descSb.append("p 0 0 part0\n")
+                } else if (hasIntro && !hasEnd) {
+                    descSb.append("c 1 0 part0\n")
+                    descSb.append("p 0 0 part1\n")
+                } else if (!hasIntro && hasEnd) {
+                    descSb.append("p 0 0 part0\n")
+                    descSb.append("c 1 0 part1\n")
+                } else {
+                    descSb.append("c 1 0 part0\n")
+                    descSb.append("p 0 0 part1\n")
+                    descSb.append("c 1 0 part2\n")
+                }
+
+                ZipOutputStream(FileOutputStream(outZip)).use { zos ->
+                    writeStoredEntry(zos, "desc.txt", descSb.toString().toByteArray(Charsets.UTF_8))
+
+                    for (i in 0 until savedTotal) {
+                        val frame = getFrameSafe(r, i) ?: continue
+                        val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(canvasBmp)
+                        canvas.drawColor(Color.BLACK)
+                        val scale = minOf(600f / frame.width, 1000f / frame.height)
+                        val w = (frame.width * scale).toInt().coerceAtLeast(1)
+                        val h = (frame.height * scale).toInt().coerceAtLeast(1)
+                        val scaled = Bitmap.createScaledBitmap(frame, w, h, true)
+                        canvas.drawBitmap(scaled, (600f - w) / 2f, (1000f - h) / 2f, null)
+
+                        val bos = ByteArrayOutputStream()
+                        canvasBmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
+
+                        val folder = when {
+                            !hasIntro && !hasEnd -> "part0"
+                            hasIntro && !hasEnd -> if (i < savedLoopStart) "part0" else "part1"
+                            !hasIntro && hasEnd -> if (i <= savedLoopEnd) "part0" else "part1"
+                            else -> when {
+                                i < savedLoopStart -> "part0"
+                                i <= savedLoopEnd -> "part1"
+                                else -> "part2"
+                            }
+                        }
+                        writeStoredEntry(zos, String.format("%s/%04d.png", folder, i + 1), bos.toByteArray())
+
+                        frame.recycle()
+                        scaled.recycle()
+                        canvasBmp.recycle()
+
+                        if (i % 5 == 0 || i == savedTotal - 1) {
+                            runOnUiThread { btnBuildZip.text = "Exporting ${i + 1} / $savedTotal..." }
+                        }
+                    }
+                }
+
+                selectedZipFile = outZip
+                val savedPath = saveToDownloads(outZip)
+                val sizeMb = outZip.length() / (1024.0 * 1024.0)
+
+                runOnUiThread {
+                    isExporting = false
+                    btnBuildZip.text = "Build & Save bootanimation.zip"
+                    btnBuildZip.isEnabled = true
+                    btnSetLoopStart.isEnabled = true
+                    btnSetLoopEnd.isEnabled = true
+                    btnClearEnd.isEnabled = true
+                    btnPrevFrame.isEnabled = true
+                    btnNextFrame.isEnabled = true
+                    sbFrame.isEnabled = true
+
+                    closeEditor()
+                    tvZipName.text = "Saved to $savedPath"
+                    tvZipDetails.text = "• ${tvRangeSummary.text}\n• Resolution: 600 x 1000 @ $fps FPS\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
+                    btnApply.isEnabled = true
+                    Toast.makeText(this, "Saved to $savedPath", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    isExporting = false
+                    btnBuildZip.text = "Build & Save bootanimation.zip"
+                    btnBuildZip.isEnabled = true
+                    btnSetLoopStart.isEnabled = true
+                    btnSetLoopEnd.isEnabled = true
+                    btnClearEnd.isEnabled = true
+                    btnPrevFrame.isEnabled = true
+                    btnNextFrame.isEnabled = true
+                    sbFrame.isEnabled = true
+                    Toast.makeText(this, "Export failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -130,89 +449,6 @@ class MainActivity : AppCompatActivity() {
             return it.count > 0
         }
         return false
-    }
-
-    private fun convertMp4ToBootAnim(uri: Uri, introReq: Int, loopReq: Int, endReq: Int) {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(this, uri)
-            val fps = 24
-            val durationMs: Long = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
-            val estFrames: Int = ((durationMs * fps.toLong()) / 1000L).toInt().coerceAtLeast(1)
-            val totalVideoFrames: Int = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: estFrames
-            val maxAvailable: Int = minOf(totalVideoFrames, 180)
-
-            val customSplit = (introReq > 0 || loopReq > 0 || endReq > 0)
-            val introCount = if (customSplit) minOf(introReq, maxAvailable) else 0
-            val loopCount = if (customSplit) minOf(loopReq, maxAvailable - introCount) else maxAvailable
-            val endCount = if (customSplit) minOf(endReq, maxAvailable - introCount - loopCount) else 0
-            val totalToExtract = if (customSplit) (introCount + loopCount + endCount) else maxAvailable
-
-            val outZip = File(cacheDir, "bootanimation.zip")
-            ZipOutputStream(FileOutputStream(outZip)).use { zos ->
-                val descSb = StringBuilder("600 1000 $fps\n")
-                if (!customSplit) {
-                    descSb.append("p 0 0 part0\n")
-                } else {
-                    if (introCount > 0) descSb.append("c 1 0 part0\n")
-                    if (loopCount > 0) descSb.append("p 0 0 part1\n")
-                    if (endCount > 0) descSb.append("c 1 0 part2\n")
-                }
-                writeStoredEntry(zos, "desc.txt", descSb.toString().toByteArray(Charsets.UTF_8))
-
-                for (i in 0 until totalToExtract) {
-                    val frame = retriever.getFrameAtIndex(i) ?: continue
-                    val canvasBmp = Bitmap.createBitmap(600, 1000, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(canvasBmp)
-                    canvas.drawColor(Color.BLACK)
-                    val scale = minOf(600f / frame.width, 1000f / frame.height)
-                    val w = (frame.width * scale).toInt().coerceAtLeast(1)
-                    val h = (frame.height * scale).toInt().coerceAtLeast(1)
-                    val scaled = Bitmap.createScaledBitmap(frame, w, h, true)
-                    canvas.drawBitmap(scaled, (600f - w) / 2f, (1000f - h) / 2f, null)
-
-                    val bos = ByteArrayOutputStream()
-                    canvasBmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
-
-                    val folder = when {
-                        !customSplit -> "part0"
-                        i < introCount -> "part0"
-                        i < introCount + loopCount -> "part1"
-                        else -> "part2"
-                    }
-                    writeStoredEntry(zos, String.format("%s/%04d.png", folder, i + 1), bos.toByteArray())
-
-                    frame.recycle()
-                    scaled.recycle()
-                    canvasBmp.recycle()
-
-                    if (i % 5 == 0 || i == totalToExtract - 1) {
-                        runOnUiThread { tvZipDetails.text = "Converting frame ${i + 1} / $totalToExtract..." }
-                    }
-                }
-            }
-
-            selectedZipFile = outZip
-            val savedPath = saveToDownloads(outZip)
-            val sizeMb = outZip.length() / (1024.0 * 1024.0)
-            val splitSummary = if (customSplit) "Intro $introCount / Loop $loopCount / End $endCount" else "Full loop ($totalToExtract frames)"
-
-            runOnUiThread {
-                tvZipName.text = "Saved to $savedPath"
-                tvZipDetails.text = "• $splitSummary\n• Resolution: 600 x 1000 @ $fps FPS\n• Size: ${String.format("%.2f", sizeMb)} MB\n• Compression: 0% STORE (Valid)"
-                btnSelect.isEnabled = true
-                btnApply.isEnabled = true
-            }
-        } catch (e: Exception) {
-            runOnUiThread {
-                tvZipName.text = "Conversion failed"
-                tvZipDetails.text = e.localizedMessage
-                btnSelect.isEnabled = true
-                btnApply.isEnabled = false
-            }
-        } finally {
-            try { retriever.release() } catch (_: Exception) {}
-        }
     }
 
     private fun parseAndEnsureStoredZip(uri: Uri) {
